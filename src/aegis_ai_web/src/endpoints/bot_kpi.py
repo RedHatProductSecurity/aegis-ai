@@ -7,11 +7,11 @@ values to measure how often analysts keep, modify, or skip bot suggestions.
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import osidb_bindings
 from fastapi import HTTPException
@@ -25,7 +25,12 @@ from aegis_ai.features.cve.impact_mappings import (
 )
 from aegis_ai.state_file import StateFileHandler
 from aegis_ai.toolsets.tools.osidb.osidb_bearer import BearerOSIDBSession
-from aegis_ai_web.src.data_models import BotFeatureKPI, BotKPIEntry, BotKPIResponse
+from aegis_ai_web.src.data_models import (
+    BotFeatureKPI,
+    BotKPIEntry,
+    BotKPIProgress,
+    BotKPIResponse,
+)
 from aegis_ai_web.src.endpoints.kpi_filters import (
     NO_RECORD_FILTERS,
     KPIRecordFilters,
@@ -154,6 +159,7 @@ class BotKPIResult:
     modified_counts: dict[str, int] = field(default_factory=dict)
     entries: list[BotKPIEntry] | None = None
     available_components: list[str] | None = None
+    progress: BotKPIProgress | None = None
 
 
 def _values_equal(suggested: Any, current: Any) -> bool:
@@ -466,6 +472,9 @@ def _fetch_flaw_index(
 
 _BATCH_SIZE = 100
 
+# Default maximum number of stale flaws refreshed from OSIDB per request.
+_DEFAULT_REFRESH_LIMIT = 400
+
 
 def _fetch_flaws_batch(osidb: Any, cve_ids: list[str]) -> dict[str, dict[str, Any]]:
     """Fetch full KPI-relevant fields for multiple flaws in batched queries.
@@ -510,21 +519,48 @@ def _flaw_cache_data(flaw_data: dict[str, Any], updated_dt: str) -> FlawCacheDat
     )
 
 
-def _needs_fetch(cached: FlawCacheData | None, updated_dt: str) -> bool:
-    """A flaw needs a full fetch when OSIDB's watermark is newer."""
-    if cached is None or cached.components is None:
-        return True
+def stale_reason(
+    cached: FlawCacheData | None, updated_dt: str
+) -> Literal["uncached", "outdated"] | None:
+    """Why a flaw's cached data is stale; None when it is still current.
+
+    ``uncached`` -- the flaw has no cache entry at all. ``outdated`` -- an
+    entry exists but cannot be trusted to be current: OSIDB's watermark
+    advanced past it, it predates component provenance (``components is
+    None``), or its own watermark is malformed. The latter two share the
+    bucket because the remedy is identical: a full re-fetch.
+
+    A flaw whose *OSIDB* watermark is unusable (the index stores ``""`` when
+    OSIDB reports none) is treated as fresh once cached: OSIDB provides no
+    ordering to compare against, so re-fetching it could never converge and
+    a refresh would never terminate. It is fetched once, as
+    fresh as OSIDB allows.
+    """
+    if cached is None:
+        return "uncached"
+    if cached.components is None:
+        return "outdated"
     try:
-        cached_dt = datetime.fromisoformat(cached.updated_dt)
         osidb_dt = datetime.fromisoformat(updated_dt)
     except ValueError:
-        # A malformed watermark cannot establish freshness safely.
-        return True
+        return None
+    try:
+        cached_dt = datetime.fromisoformat(cached.updated_dt)
+    except ValueError:
+        # A malformed cached watermark cannot establish freshness safely.
+        return "outdated"
     if cached_dt.tzinfo is None:
         cached_dt = cached_dt.replace(tzinfo=UTC)
     if osidb_dt.tzinfo is None:
         osidb_dt = osidb_dt.replace(tzinfo=UTC)
-    return cached_dt < osidb_dt
+    if cached_dt < osidb_dt:
+        return "outdated"
+    return None
+
+
+def _needs_fetch(cached: FlawCacheData | None, updated_dt: str) -> bool:
+    """A flaw needs a full fetch when its cached data is stale."""
+    return stale_reason(cached, updated_dt) is not None
 
 
 class SuggestionRecord(BaseModel):
@@ -694,16 +730,21 @@ def _stats_to_response(stats: FeatureStats, modified_count: int) -> BotFeatureKP
 
 
 def _result_to_response(result: BotKPIResult) -> BotKPIResponse:
+    """Map an internal result to the API response."""
+    features = {
+        name: _stats_to_response(stats, result.modified_counts.get(name, 0))
+        for name, stats in result.features.items()
+    }
     response = BotKPIResponse(
         total_flaws_processed=result.total_flaws_processed,
-        features={
-            name: _stats_to_response(stats, result.modified_counts.get(name, 0))
-            for name, stats in result.features.items()
-        },
+        features=features,
     )
     if result.entries is not None:
         response.entries = result.entries
+    if result.available_components is not None:
         response.available_components = result.available_components
+    if result.progress is not None:
+        response.progress = result.progress
     return response
 
 
@@ -776,27 +817,19 @@ def _fetch_with_cache(
     component: str | None = None,
     record_filters: KPIRecordFilters = NO_RECORD_FILTERS,
     detail: bool = False,
+    limit: int = _DEFAULT_REFRESH_LIMIT,
 ) -> BotKPIResult:
-    """Select the requested flaws from OSIDB, refresh stale entries, then score.
+    """Refresh up to ``limit`` stale flaws, then score the entire selection.
 
-    The request's filters drive a single *selection* query and nothing else:
+    Every request fetches the cheap flaw index, refreshes up to ``limit``
+    stale flaws from OSIDB, and scores the whole selection from whatever is
+    cached -- returning real aggregates every time plus a progress indicator.
+    The client retries until ``progress.complete`` is true; no cross-request
+    state is needed.
 
-    *Select* -- one cheap ``{cve_id: updated_dt}`` index is fetched with the
-    request's ``changed_after`` / ``changed_before`` (as ``updated_dt`` bounds)
-    and ``component`` pushed down server-side (see :func:`_fetch_flaw_index`).
-    Its CVE IDs are exactly the flaws the response covers.
-
-    *Refresh* -- each selected flaw's full data is fetched only when it is
-    uncached or its own ``updated_dt`` watermark advanced past the cached one
-    (see :func:`_needs_fetch`); an unchanged flaw is served from its cache entry.
-    A cache entry is thus invalidated solely by its own watermark, never by the
-    request's filters. Fetches run outside the cache lock so a slow query can't
-    block other requests; when nothing is stale, the cache is served without a
-    write, and only the refreshed CVE keys are ever overwritten -- a narrow
-    request never evicts another window's or component's flaws.
-
-    The aggregate is recomputed fresh from the cached records for the selected
-    CVE IDs, never cached itself.
+    A flaw that vanished between the index query and the fetch (e.g. deleted)
+    is tombstoned as a non-bot-processed skip marker at its indexed watermark
+    so it is not re-fetched on every request.
     """
     index = _fetch_flaw_index(
         osidb,
@@ -813,31 +846,83 @@ def _fetch_with_cache(
         for cve_id, updated_dt in index.items()
         if _needs_fetch(cached_flaws.get(cve_id), updated_dt)
     ]
-    batch = _fetch_flaws_batch(osidb, stale_ids)
-    fetched: dict[str, FlawCacheData] = {}
-    for cve_id, flaw_data in batch.items():
-        fetched[cve_id] = _flaw_cache_data(flaw_data, index.get(cve_id, ""))
+    fetch_ids = stale_ids[:limit]
 
-    if not fetched:
-        # Every selected flaw was already current, so there is nothing to write;
-        # serve the cache as-is.
-        entry = cached if cached is not None else BotKPICacheEntry(flaws={})
-    else:
+    fetched: dict[str, FlawCacheData] = {}
+    for cve_id, flaw_data in _fetch_flaws_batch(osidb, fetch_ids).items():
+        fetched[cve_id] = _flaw_cache_data(flaw_data, index.get(cve_id, ""))
+    for cve_id in fetch_ids:
+        if cve_id not in fetched:
+            fetched[cve_id] = FlawCacheData(
+                updated_dt=index.get(cve_id, ""),
+                bot_processed=False,
+                components=[],
+            )
+
+    if fetched:
         with _cache_handler() as handler:
             latest = handler.read()
             existing = latest.flaws if latest is not None else cached_flaws
             entry = BotKPICacheEntry(
-                flaws=_merge_fetched(existing, fetched, cached_flaws)
+                flaws=_merge_fetched(existing, fetched, cached_flaws),
             )
             handler.write(entry)
+    else:
+        entry = cached if cached is not None else BotKPICacheEntry(flaws={})
 
-    return entry.to_kpi_result(
+    result = entry.to_kpi_result(
         only_cve_ids=set(index),
         changed_after=changed_after,
         changed_before=changed_before,
         record_filters=record_filters,
         detail=detail,
     )
+    refreshed = sum(
+        1
+        for cve_id, updated_dt in index.items()
+        if not _needs_fetch(entry.flaws.get(cve_id), updated_dt)
+    )
+    result.progress = BotKPIProgress(
+        selected_flaws=len(index),
+        refreshed_flaws=refreshed,
+        complete=refreshed == len(index),
+    )
+    return result
+
+
+def new_osidb_session(osidb_token: str | None) -> Any:
+    """An OSIDB session for the configured server, authenticated per token."""
+    osidb_server = get_settings().osidb_server_url
+    if osidb_token:
+        return BearerOSIDBSession(osidb_server, osidb_token)
+    return osidb_bindings.new_session(osidb_server_uri=osidb_server)
+
+
+def guarded_osidb_call[T](operation: str, call: Callable[[], T]) -> T:
+    """Run an OSIDB-backed handler body, mapping failures to HTTP errors.
+
+    OSError also covers requests.exceptions.RequestException (it subclasses
+    OSError), so this catches real connectivity failures without masking
+    programming bugs (AttributeError, TypeError, etc.) as a 503 outage.
+    """
+    try:
+        return call()
+    except OSError:
+        logger.error("Failed to connect to OSIDB")
+        logger.debug("OSIDB connection error details", exc_info=True)
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to connect to OSIDB.",
+        ) from None
+    except HTTPException:
+        raise
+    except Exception:
+        logger.error("Error computing %s", operation)
+        logger.debug("%s error details", operation, exc_info=True)
+        raise HTTPException(
+            status_code=500,
+            detail=f"An internal error occurred while computing {operation}.",
+        ) from None
 
 
 def get_osidb_bot_kpi(
@@ -848,44 +933,25 @@ def get_osidb_bot_kpi(
     record_filters: KPIRecordFilters = NO_RECORD_FILTERS,
     detail: bool = False,
     osidb_token: str | None = None,
+    limit: int = _DEFAULT_REFRESH_LIMIT,
 ) -> BotKPIResponse:
-    """Fetch bot-processed flaws from OSIDB and compute KPI metrics."""
-    try:
+    """Fetch bot-processed flaws from OSIDB and compute KPI metrics.
 
-        def fetch() -> BotKPIResponse:
-            osidb_server = get_settings().osidb_server_url
-            osidb = (
-                BearerOSIDBSession(osidb_server, osidb_token)
-                if osidb_token
-                else osidb_bindings.new_session(osidb_server_uri=osidb_server)
-            )
-            result = _fetch_with_cache(
-                osidb,
-                changed_after=changed_after,
-                changed_before=changed_before,
-                component=component,
-                record_filters=record_filters,
-                detail=detail,
-            )
-            return _result_to_response(result)
+    Each request refreshes up to ``limit`` stale flaws and returns the
+    best-effort aggregate over the entire selection. When
+    ``progress.complete`` is false, the client should retry.
+    """
 
-        return fetch()
-    except OSError:
-        # OSError also covers requests.exceptions.RequestException (it subclasses
-        # OSError), so this catches real connectivity failures without masking
-        # programming bugs (AttributeError, TypeError, etc.) as a 503 outage.
-        logger.error("Failed to connect to OSIDB")
-        logger.debug("OSIDB connection error details", exc_info=True)
-        raise HTTPException(
-            status_code=503,
-            detail="Unable to connect to OSIDB.",
-        ) from None
-    except HTTPException:
-        raise
-    except Exception:
-        logger.error("Error computing osidb-bot KPI")
-        logger.debug("osidb-bot KPI error details", exc_info=True)
-        raise HTTPException(
-            status_code=500,
-            detail="An internal error occurred while computing osidb-bot KPI metrics.",
-        ) from None
+    def fetch() -> BotKPIResponse:
+        result = _fetch_with_cache(
+            new_osidb_session(osidb_token),
+            changed_after=changed_after,
+            changed_before=changed_before,
+            component=component,
+            record_filters=record_filters,
+            detail=detail,
+            limit=limit,
+        )
+        return _result_to_response(result)
+
+    return guarded_osidb_call("osidb-bot KPI metrics", fetch)

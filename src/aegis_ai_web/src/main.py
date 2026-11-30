@@ -836,8 +836,12 @@ async def cve_kpi(
         "Compares bot suggestions against current flaw values to measure "
         "how often analysts keep, modify, or skip bot suggestions. "
         "Only flaws in DONE workflow state are included. "
-        "Results are cached and incrementally updated on subsequent requests; "
-        "a flaw is automatically re-scored whenever it changes in OSIDB."
+        "Each request refreshes up to `limit` stale flaws from OSIDB, "
+        "then scores the entire selection from cached data — real "
+        "aggregates are returned every time. When the cache is incomplete, "
+        "`progress.complete` is false and the client should retry the "
+        "same request; each retry advances the cache until all selected "
+        "flaws are fresh."
     ),
     response_model=BotKPIResponse,
     response_model_exclude_unset=True,
@@ -859,6 +863,11 @@ async def cve_kpi(
                                 "avg_confidence": 0.82,
                                 "avg_suggestion_deviation": 0.35,
                             },
+                        },
+                        "progress": {
+                            "selected_flaws": 142,
+                            "refreshed_flaws": 142,
+                            "complete": True,
                         },
                     },
                 }
@@ -903,6 +912,12 @@ async def osidb_bot_kpi(
         default=None,
         description="Allowed Aegis versions/builds; repeat for multiple versions, empty string for unknown.",
     ),
+    limit: int = Query(
+        default=400,
+        ge=1,
+        le=1000,
+        description="Maximum number of stale flaws refreshed from OSIDB per request.",
+    ),
 ) -> BotKPIResponse:
     """Get KPI metrics for flaws auto-processed by the osidb-bot."""
     if changed_after and changed_before and utc(changed_after) > utc(changed_before):
@@ -922,6 +937,7 @@ async def osidb_bot_kpi(
         detail=detail,
         record_filters=record_filters,
         osidb_token=osidb_token,
+        limit=limit,
     )
 
 
