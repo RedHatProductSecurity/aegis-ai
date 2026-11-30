@@ -20,6 +20,7 @@ RUN microdnf --nodocs --setopt install_weak_deps=0 -y install \
     git-core \
     krb5-devel \
     krb5-workstation \
+    lib{xml2,xslt}-devel \
     make \
     openssl-devel \
     python3-devel \
