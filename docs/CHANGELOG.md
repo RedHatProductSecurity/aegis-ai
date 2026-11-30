@@ -5,6 +5,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [0.12.0] - 2026-11-30
+
+### Changed
+- `osidb-bot` no longer automatically downgrades `CRITICAL` impact flaws — suggestions to lower a `CRITICAL` impact are recorded as `AI-Bot-Pending` for human review [\[AEGIS-558\]](https://redhat.atlassian.net/browse/AEGIS-558)
+- `osidb-bot` now processes flaws in the `REVIEW` workflow [\[AEGIS-561\]](https://redhat.atlassian.net/browse/AEGIS-561)
+- reduced `aegis-ai` container image size by ~50% [\[AEGIS-560\]](https://redhat.atlassian.net/browse/AEGIS-560)
+- parallelized `make test` with `pytest-xdist` [\[AEGIS-538\]](https://redhat.atlassian.net/browse/AEGIS-538)
+- renamed `suggest-manifest-component-and-state` to `suggest-manifest-components-and-ranges` in CLI and Web API, reworked to store advisory-extracted ranges for seeds without usable OSV ranges beside the downstream rows [\[AEGIS-559\]](https://redhat.atlassian.net/browse/AEGIS-559)
+
+### Added
+- `osidb-bot` creates a `review-needed` label for uncertain `IMPORTANT` impact suggestions to flag potential `CRITICAL` candidates for human review [\[AEGIS-561\]](https://redhat.atlassian.net/browse/AEGIS-561)
+- `osidb-bot` now records failure reasons in `manual-triage` labels and includes failed/discarded suggestion details [\[AEGIS-476\]](https://redhat.atlassian.net/browse/AEGIS-476)
+
+### Fixed
+- `osidb-bot` returns non-zero exit status on `RuntimeError` so CronJob failures are properly detected [\[AEGIS-476\]](https://redhat.atlassian.net/browse/AEGIS-476)
+- stopped writing internal `kernel_flags` to OSIDB `aegis_meta` [\[AEGIS-561\]](https://redhat.atlassian.net/browse/AEGIS-561)
+- fixed overlapping OSIDB writes by tracking in-flight writes with a counter to prevent checkpoint advancement while writes are still running [\[AEGIS-561\]](https://redhat.atlassian.net/browse/AEGIS-561)
+- added missing `http://` scheme to default `AEGIS_LLM_HOST` and `AEGIS_SAFETY_LLM_HOST` [\[AEGIS-560\]](https://redhat.atlassian.net/browse/AEGIS-560)
+
+
 ## [0.11.0] - 2026-11-12
 
 ### Added
