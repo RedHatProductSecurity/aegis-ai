@@ -5,6 +5,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [0.12.1] - 2026-12-03
+
+### Fixed
+- improved `suggest-impact` CVSS accuracy for KVM CVEs with a rule requiring `C:H`/`I:H` when SPTE/page-table corruption can break memory isolation [\[AEGIS-567\]](https://redhat.atlassian.net/browse/AEGIS-567)
+- improved `suggest-affected-components` accuracy: corrected `glib2` → `glib` mapping, fixed Go module ecosystem inference, and prevented duplicate component aliases in output [\[AEGIS-567\]](https://redhat.atlassian.net/browse/AEGIS-567)
+
+
 ## [0.12.0] - 2026-11-30
 
 ### Changed
