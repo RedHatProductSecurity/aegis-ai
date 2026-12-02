@@ -1,7 +1,9 @@
-"""Tests for logging filters in aegis_ai.config_logging."""
+"""Tests for aegis_ai.config_logging."""
 
 import logging
+import subprocess
 import sys
+from textwrap import dedent
 
 import pytest
 
@@ -58,3 +60,39 @@ def test_suppress_traceback_filter_clears_gssapi_family(name: str):
     r = _record_with_exc_info(name)
     assert f.filter(r) is True
     assert r.exc_info is None
+
+
+def test_config_logging_falls_back_without_pytest():
+    """Regression test: aegis must run without pytest (a dev-only dependency).
+
+    aegis_ai/__init__.py used to import _pytest internals unconditionally,
+    which crashed the ``aegis`` console script on runtime-only installs
+    (``pip install aegis-ai``) with ``ModuleNotFoundError: No module named
+    '_pytest'``.
+    """
+    code = dedent(
+        """
+        import sys
+
+        # simulate a runtime-only install where pytest is not present:
+        # a None entry in sys.modules makes any subsequent import fail
+        for mod in ("pytest", "_pytest", "_pytest._io", "_pytest.logging"):
+            sys.modules[mod] = None
+
+        import aegis_ai
+        from aegis_ai_cli.main import aegis_cli  # noqa: F401  (console script import path)
+
+        assert aegis_ai._PYTEST_FORMATTER_AVAILABLE is False
+        aegis_ai.config_logging()  # must not raise; falls back to plain Formatter
+        print("ok")
+        """
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "ok" in result.stdout
