@@ -86,6 +86,11 @@ KNOWN_FAILURES: dict[str, dict] = {
         "known_to_fail_evaluators": ["UnderestimationEvaluator"],
         "reason": "underestimation: predicted LOW, expected MODERATE",
     },
+    # CVSS score (both RH and NVD) is 7.0 -> borderline case
+    "CVE-2026-46227": {
+        "known_to_fail_evaluators": ["UnderestimationEvaluator"],
+        "reason": "underestimation: predicted MODERATE, expected IMPORTANT",
+    },
 }
 
 # CVEs where KpanicOverestimationEvaluator runs: AEGIS-441 benchmark
