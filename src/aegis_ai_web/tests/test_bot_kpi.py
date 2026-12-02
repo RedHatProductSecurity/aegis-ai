@@ -1,6 +1,7 @@
 """Unit tests for osidb-bot KPI computation logic."""
 
 from datetime import UTC, datetime
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -10,40 +11,36 @@ from aegis_ai.features.cve.impact_mappings import (
     score_impact_diff,
 )
 from aegis_ai_web.src.endpoints.bot_kpi import (
+    OSIDB_BOT_BIRTHDAY,
     BotKPICacheEntry,
     FeatureStats,
     FlawCacheData,
     _compact_fields,
     _compute_deviation,
     _extract_flaw_ids,
+    _fetch_flaw_index,
+    _flaw_cache_data,
     _merge_feature_stats,
+    _merge_fetched,
+    _needs_fetch,
     _result_to_response,
     _values_equal,
     aggregate_kpi,
     extract_flaw_kpi,
+    stale_reason,
+)
+from tests.utils.osidb_mock import (
+    cached_flaw,
+    make_bot_entry,
+    make_flaw_dict,
+    make_skipped_entry,
 )
 
-
-def _make_bot_entry(value, *, dq=0.9, conf=0.85, timestamp="2025-03-13T12:00:00"):
-    return {
-        "type": "AI-Bot",
-        "value": value,
-        "explanation": "test",
-        "timestamp": timestamp,
-        "data_quality": dq,
-        "confidence": conf,
-    }
-
-
-def _make_skipped_entry(*, dq=0.4, conf=0.3, timestamp="2025-03-13T12:00:00"):
-    return {
-        "type": "AI-Bot-Skipped",
-        "skip_reason": "data_quality",
-        "skip_description": "too low",
-        "timestamp": timestamp,
-        "data_quality": dq,
-        "confidence": conf,
-    }
+# Shared factories (see tests/utils/osidb_mock.py), aliased to the names the
+# tests below use.
+_make_bot_entry = make_bot_entry
+_make_skipped_entry = make_skipped_entry
+_make_flaw = make_flaw_dict
 
 
 def _cache_flaw(updated_dt, aegis_meta, **field_overrides) -> FlawCacheData:
@@ -60,23 +57,6 @@ def _cache_flaw(updated_dt, aegis_meta, **field_overrides) -> FlawCacheData:
         bot_processed=True,
         fields=_compact_fields(aegis_meta, flaw),
     )
-
-
-def _make_flaw(aegis_meta, **field_overrides):
-    flaw = {
-        "cve_id": "CVE-2025-0001",
-        "components": [],
-        "title": "",
-        "cve_description": "",
-        "cwe_id": "",
-        "impact": "",
-        "statement": "",
-        "mitigation": "",
-        "cvss_scores": [],
-        "aegis_meta": aegis_meta,
-    }
-    flaw.update(field_overrides)
-    return flaw
 
 
 class TestValuesEqual:
@@ -259,6 +239,35 @@ class TestExtractFlawKpi:
         assert result["cwe_id"].suggested == 0
         assert result["cwe_id"].skipped == 1
         assert result["cwe_id"].suggestions_compared == 0
+
+    def test_pending_entry_counts_like_applied(self):
+        """An ``AI-Bot-Pending`` entry (the suggestion is recorded but its
+        overwrite is delayed) counts like ``AI-Bot``: it marks the field as
+        suggested and is compared against the current value, so pending
+        volume stays visible in the KPIs."""
+        pending = _make_bot_entry("LOW")
+        pending["type"] = "AI-Bot-Pending"
+        aegis_meta = {"processed": True, "impact": [pending]}
+        flaw = _make_flaw(aegis_meta, impact="LOW")
+        result = extract_flaw_kpi(aegis_meta, flaw)
+
+        stats = result["impact"]
+        assert stats.suggested == 1
+        assert stats.skipped == 0
+        assert stats.suggestions_compared == 1
+        assert stats.suggestion_deviation_sum == 0.0  # pending value kept
+
+    def test_pending_entry_deviation_computed_when_modified(self):
+        pending = _make_bot_entry("LOW")
+        pending["type"] = "AI-Bot-Pending"
+        aegis_meta = {"processed": True, "impact": [pending]}
+        flaw = _make_flaw(aegis_meta, impact="IMPORTANT")
+        result = extract_flaw_kpi(aegis_meta, flaw)
+
+        stats = result["impact"]
+        assert stats.suggested == 1
+        assert stats.suggestions_compared == 1
+        assert stats.suggestion_deviation_sum > 0.0
 
     def test_multiple_skipped_entries_count_once(self):
         # A field re-skipped multiple times counts as one skip, though both
@@ -906,3 +915,274 @@ class TestExtractFlawIds:
 
     def test_empty_list(self):
         assert _extract_flaw_ids([]) == []
+
+
+class TestStaleReason:
+    """Classification of a cached flaw against OSIDB's updated_dt watermark,
+    with ``_needs_fetch`` as its boolean projection."""
+
+    _OSIDB_DT = "2026-10-01T00:00:00Z"
+
+    @staticmethod
+    def _entry(updated_dt: str) -> FlawCacheData:
+        """A cache entry with component provenance at the given watermark."""
+        return FlawCacheData(updated_dt=updated_dt, components=[])
+
+    @staticmethod
+    def _legacy_entry(updated_dt: str) -> FlawCacheData:
+        """A cache entry from before component provenance existed."""
+        return FlawCacheData(updated_dt=updated_dt)
+
+    @pytest.mark.parametrize(
+        ("cached", "osidb_dt", "expected"),
+        [
+            (None, _OSIDB_DT, "uncached"),
+            # Only an *advanced* OSIDB watermark invalidates an entry: an
+            # equal watermark is fresh, and so is a cached watermark ahead
+            # of the index (the index row predates the cached fetch).
+            (_entry(_OSIDB_DT), _OSIDB_DT, None),
+            (_entry("2026-09-01T00:00:00Z"), _OSIDB_DT, "outdated"),
+            (_entry("2026-10-02T00:00:00Z"), _OSIDB_DT, None),
+            # components=None predates component provenance, and a malformed
+            # cached watermark cannot prove freshness: both outdated even at
+            # an equal watermark.
+            (_legacy_entry(_OSIDB_DT), _OSIDB_DT, "outdated"),
+            (_entry("not-a-timestamp"), _OSIDB_DT, "outdated"),
+            # An empty OSIDB watermark (the index stores "" when OSIDB
+            # reports none) offers no ordering to compare against: a cached
+            # entry is as fresh as OSIDB allows -- re-fetching could never
+            # converge -- while an uncached one is still fetched once.
+            (_entry(_OSIDB_DT), "", None),
+            (None, "", "uncached"),
+            # Naive watermarks are read as UTC; offset-aware ones compare
+            # on absolute time (01:00+02:00 is 23:00 UTC the previous day,
+            # earlier than the OSIDB watermark despite the later reading).
+            (_entry("2026-10-01T00:00:00"), "2026-10-01T00:00:00+00:00", None),
+            (_entry("2026-10-01T02:00:00+00:00"), "2026-10-01T00:00:00", None),
+            (_entry("2026-10-01T01:00:00+02:00"), _OSIDB_DT, "outdated"),
+        ],
+    )
+    def test_stale_reason_and_needs_fetch(self, cached, osidb_dt, expected):
+        assert stale_reason(cached, osidb_dt) == expected
+        assert _needs_fetch(cached, osidb_dt) == (expected is not None)
+
+
+class TestFlawIndexQuery:
+    """The index search must be bounded so it never scrapes all OSIDB
+    history, and it pushes the request's selection filters down to the
+    server."""
+
+    @staticmethod
+    def _captured_kwargs(**call_kwargs) -> dict:
+        session = MagicMock()
+        session.flaws.retrieve_list_iterator.return_value = iter([])
+        _fetch_flaw_index(session, **call_kwargs)
+        return session.flaws.retrieve_list_iterator.call_args.kwargs
+
+    def test_always_bounds_creation_to_bot_birthday(self):
+        kwargs = self._captured_kwargs()
+        assert kwargs["created_dt_gte"] == OSIDB_BOT_BIRTHDAY
+        assert kwargs["cve_id__isempty"] is False
+
+    def test_pushes_date_bounds_when_given(self):
+        # The request's date range drives selection: it is pushed to the
+        # index as updated_dt bounds so the query returns exactly the
+        # selected flaws.
+        after = datetime(2025, 6, 1, tzinfo=UTC)
+        before = datetime(2025, 7, 1, tzinfo=UTC)
+        kwargs = self._captured_kwargs(changed_after=after, changed_before=before)
+        assert kwargs["updated_dt_gte"] == after
+        assert kwargs["updated_dt_lte"] == before
+
+    def test_updated_since_wins_over_earlier_changed_after(self):
+        # ``updated_since`` turns the query into a stamp-validation delta;
+        # when both lower bounds apply, the later one wins.
+        kwargs = self._captured_kwargs(
+            changed_after=datetime(2025, 6, 1, tzinfo=UTC),
+            updated_since=datetime(2025, 7, 1, tzinfo=UTC),
+        )
+        assert kwargs["updated_dt_gte"] == datetime(2025, 7, 1, tzinfo=UTC)
+
+    def test_pushes_component_as_components_filter(self):
+        kwargs = self._captured_kwargs(component="kernel")
+        assert kwargs["created_dt_gte"] == OSIDB_BOT_BIRTHDAY
+        # Filter on the flaw-level ``components`` field the KPI scores
+        # against, not the affects-level ps_component.
+        assert kwargs["components"] == "kernel"
+        assert "affects__ps_component" not in kwargs
+
+    def test_no_selection_bounds_when_absent(self):
+        kwargs = self._captured_kwargs()
+        assert "updated_dt_gte" not in kwargs
+        assert "updated_dt_lte" not in kwargs
+        assert "components" not in kwargs
+
+
+class TestMergeFetched:
+    """``_merge_fetched`` applies fetched entries onto the live cache per
+    CVE, without discarding concurrent writes it never observed and without
+    evicting unselected entries."""
+
+    def test_applies_fetched_and_keeps_concurrent_insert(self):
+        # This request indexed an empty cache (snapshot == {}) and fetched
+        # flaw A; a concurrent request has since written flaw B into the
+        # live cache. Both must survive -- selection never evicts.
+        snapshot: dict[str, FlawCacheData] = {}
+        existing = {"CVE-B": cached_flaw(cve_id="CVE-B")}  # concurrent insert
+        fetched = {"CVE-A": cached_flaw(cve_id="CVE-A")}
+
+        merged = _merge_fetched(existing, fetched, snapshot)
+
+        assert set(merged) == {"CVE-A", "CVE-B"}
+
+    def test_does_not_evict_unselected_cached_flaw(self):
+        # Flaw A is cached but not in this request's fetched set; it is
+        # retained, not pruned -- a narrow request never drops another
+        # selection's flaws.
+        snapshot = {"CVE-A": cached_flaw()}
+        existing = {"CVE-A": cached_flaw()}
+        fetched: dict[str, FlawCacheData] = {}
+
+        merged = _merge_fetched(existing, fetched, snapshot)
+
+        assert set(merged) == {"CVE-A"}
+
+    def test_stale_fetch_does_not_clobber_newer_concurrent_write(self):
+        # We fetched flaw A at an old watermark; a concurrent request has
+        # since written a newer watermark. Our stale fetch must not win.
+        old = "2025-05-01T00:00:00+00:00"
+        new = "2025-07-01T00:00:00+00:00"
+        snapshot = {"CVE-A": cached_flaw(updated_dt=old)}
+        existing = {"CVE-A": cached_flaw(updated_dt=new)}
+        fetched = {"CVE-A": cached_flaw(updated_dt=old)}
+
+        merged = _merge_fetched(existing, fetched, snapshot)
+
+        assert merged["CVE-A"].updated_dt == new
+
+    def test_newer_fetch_replaces_older_concurrent_write(self):
+        old = "2025-05-01T00:00:00+00:00"
+        new = "2025-07-01T00:00:00+00:00"
+        snapshot = {"CVE-A": cached_flaw(updated_dt=old)}
+        existing = {"CVE-A": cached_flaw(updated_dt="2025-06-01T00:00:00+00:00")}
+        fetched = {"CVE-A": cached_flaw(updated_dt=new)}
+
+        merged = _merge_fetched(existing, fetched, snapshot)
+
+        assert merged["CVE-A"].updated_dt == new
+
+
+class TestSelectionScopedScoring:
+    """Selection-scoped scoring and component listing over the flaw cache.
+
+    A request scores exactly the selection's CVE IDs -- never the rest of
+    the shared cache -- with uncached selection IDs skipped and skip markers
+    contributing nothing.
+    """
+
+    _UNSELECTED_FLAW_COUNT = 150
+
+    @classmethod
+    def _entry_with_unselected_flaws(
+        cls, selection_flaws: dict[str, FlawCacheData], *, components=("openssl",)
+    ) -> BotKPICacheEntry:
+        """A cache entry holding the selection's flaws plus unselected ones.
+
+        The 150 unselected flaws (far more than any selection here, yet
+        cheap to build) make leakage of an unselected flaw's records or
+        components observable.
+        """
+        flaws = dict(selection_flaws)
+        for i in range(cls._UNSELECTED_FLAW_COUNT):
+            cve_id = f"CVE-2024-{i:04d}"
+            flaws[cve_id] = cached_flaw(cve_id=cve_id, components=components)
+        return BotKPICacheEntry(flaws=flaws)
+
+    def test_scoring_reads_only_the_selection(self):
+        """to_kpi_result and selection_components reflect exactly the
+        selection's CVE IDs: the unselected flaws' records and components
+        stay out of the entries, aggregate, and components."""
+        selection = {"CVE-2025-0001", "CVE-2025-0002", "CVE-2025-0003"}
+        entry = self._entry_with_unselected_flaws(
+            {
+                cve_id: cached_flaw(cve_id=cve_id, components=components)
+                for cve_id, components in zip(
+                    sorted(selection),
+                    (("kernel",), ("grub2",), ("kernel",)),
+                    strict=True,
+                )
+            }
+        )
+
+        result = entry.to_kpi_result(only_cve_ids=selection, detail=True)
+
+        assert result.total_flaws_processed == 3
+        assert result.entries is not None
+        assert {e.cve_id for e in result.entries} == selection
+        assert result.available_components == ["grub2", "kernel"]
+        assert entry.selection_components(selection) == ["grub2", "kernel"]
+
+    def test_entries_arrive_in_sorted_cve_order(self):
+        """Entries arrive in CVE-sorted order regardless of the cache's
+        insertion order, so responses are deterministic."""
+        # Insertion order deliberately differs from CVE order, so serving
+        # the entries in cache order would produce a different sequence.
+        # Two suggestion fields per flaw make each flaw contribute
+        # multiple, distinguishable entries.
+        flaws: dict[str, FlawCacheData] = {}
+        for cve_id in ("CVE-2025-0002", "CVE-2025-0003", "CVE-2025-0001"):
+            flaw = make_flaw_dict(
+                {
+                    "processed": True,
+                    "title": [_make_bot_entry("suggested title")],
+                    "impact": [_make_bot_entry("LOW")],
+                },
+                impact="LOW",
+                cve_id=cve_id,
+            )
+            flaws[cve_id] = _flaw_cache_data(flaw, flaw["updated_dt"])
+        entry = BotKPICacheEntry(flaws=flaws)
+
+        # A set, as requests pass it: unordered input, sorted output.
+        result = entry.to_kpi_result(
+            only_cve_ids={"CVE-2025-0003", "CVE-2025-0001", "CVE-2025-0002"},
+            detail=True,
+        )
+
+        assert result.entries is not None
+        assert [(e.cve_id, e.feature) for e in result.entries] == [
+            ("CVE-2025-0001", "title"),
+            ("CVE-2025-0001", "impact"),
+            ("CVE-2025-0002", "title"),
+            ("CVE-2025-0002", "impact"),
+            ("CVE-2025-0003", "title"),
+            ("CVE-2025-0003", "impact"),
+        ]
+
+    def test_absent_ids_and_skip_markers_in_selection_contribute_nothing(self):
+        """A selected flaw with no cache entry is a lookup miss that is
+        simply skipped -- reachable while a selection is still converging
+        (the response aggregates the whole selection while only the first
+        ``limit`` flaws were fetched) -- and a skip marker inside the
+        selection contributes nothing either way."""
+        entry = BotKPICacheEntry(
+            flaws={
+                "CVE-2025-0001": cached_flaw(
+                    cve_id="CVE-2025-0001", components=("kernel",)
+                ),
+                "CVE-2025-0002": FlawCacheData(
+                    updated_dt="2025-06-01T00:00:00+00:00",
+                    bot_processed=False,
+                    components=["firefox"],
+                ),
+            }
+        )
+        # CVE-9999-9999 is selected but was never cached.
+        selection = {"CVE-2025-0001", "CVE-2025-0002", "CVE-9999-9999"}
+
+        result = entry.to_kpi_result(only_cve_ids=selection, detail=True)
+
+        assert result.total_flaws_processed == 1
+        assert result.entries is not None
+        assert [e.cve_id for e in result.entries] == ["CVE-2025-0001"]
+        assert entry.selection_components(selection) == ["kernel"]

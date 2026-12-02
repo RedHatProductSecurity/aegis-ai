@@ -166,8 +166,37 @@
         "title": "BotKPIEntry",
         "type": "object"
       },
+      "BotKPIProgress": {
+        "description": "osidb-bot KPI cache refresh progress.",
+        "properties": {
+          "complete": {
+            "description": "True when every selected flaw is refreshed in the cache.",
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "refreshed_flaws": {
+            "description": "Of the selected flaws, those already refreshed in the KPI cache at the time of this response.",
+            "minimum": 0.0,
+            "title": "Refreshed Flaws",
+            "type": "integer"
+          },
+          "selected_flaws": {
+            "description": "Flaws matching the request's selection filters.",
+            "minimum": 0.0,
+            "title": "Selected Flaws",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "selected_flaws",
+          "refreshed_flaws",
+          "complete"
+        ],
+        "title": "BotKPIProgress",
+        "type": "object"
+      },
       "BotKPIResponse": {
-        "description": "Response model for osidb-bot KPI metrics endpoint.",
+        "description": "Response model for osidb-bot KPI metrics endpoint.\n\nEvery response carries the best-effort aggregate over the entire\nselection. When the cache is incomplete (not all selected flaws have\nbeen refreshed from OSIDB yet), ``progress.complete`` is false and the\nclient should retry the same request; each retry refreshes up to\n``limit`` more stale flaws.",
         "properties": {
           "available_components": {
             "anyOf": [
@@ -196,19 +225,30 @@
                 "type": "null"
               }
             ],
-            "description": "Compact suggestion/skip records, only with detail=true",
+            "description": "Compact suggestion/skip records for the selected flaws, only with detail=true. The response carries the whole selection's entries, so very large selections produce proportionally large responses -- filter by component or date to bound them.",
             "title": "Entries"
           },
           "features": {
             "additionalProperties": {
               "$ref": "#/components/schemas/BotFeatureKPI"
             },
-            "description": "Per-feature KPI metrics keyed by field name",
+            "description": "Per-feature KPI metrics keyed by field name. Best-effort over the refreshed portion of the selection until progress.complete is true.",
             "title": "Features",
             "type": "object"
           },
+          "progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BotKPIProgress"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Cache refresh progress. complete=true means the cache holds every selected flaw at its selection's indexed watermarks; until then, retry the same request."
+          },
           "total_flaws_processed": {
-            "description": "Number of bot-processed flaws that contributed to the result: those with at least one suggestion whose timestamp falls in the selected time range, or all bot-processed flaws when no range is given.",
+            "description": "Number of bot-processed flaws that contributed to the result: those with at least one suggestion whose timestamp falls in the selected time range, or all bot-processed flaws when no range is given. Best-effort (an undercount) until progress.complete is true.",
             "minimum": 0.0,
             "title": "Total Flaws Processed",
             "type": "integer"
@@ -1379,7 +1419,7 @@
     },
     "/api/v1/analysis/kpi/osidb-bot": {
       "get": {
-        "description": "Retrieve KPI metrics for flaws auto-processed by the osidb-bot. Compares bot suggestions against current flaw values to measure how often analysts keep, modify, or skip bot suggestions. Only flaws in DONE workflow state are included. Results are cached and incrementally updated on subsequent requests; a flaw is automatically re-scored whenever it changes in OSIDB.",
+        "description": "Retrieve KPI metrics for flaws auto-processed by the osidb-bot. Compares bot suggestions against current flaw values to measure how often analysts keep, modify, or skip bot suggestions. Only flaws in DONE workflow state are included. Each request refreshes up to `limit` stale flaws from OSIDB, then scores the entire selection from cached data -- real, best-effort aggregates are returned every time. When the cache is incomplete, `progress.complete` is false and the client should retry the same request with backoff; each retry advances the cache until all selected flaws are fresh, at which point the aggregates are final. A request over an incomplete cached selection reuses the cached selection index without further index queries; a complete one revalidates the index with a cheap delta query (one full OSIDB index scan, about 150 seconds for 72k flaws, is only paid when no valid index is cached). With `detail=true`, the response carries the whole selection's entries -- filter by component or date to bound response sizes on very large selections.",
         "operationId": "osidb_bot_kpi_api_v1_analysis_kpi_osidb_bot_get",
         "parameters": [
           {
@@ -1508,6 +1548,20 @@
               "description": "Allowed Aegis versions/builds; repeat for multiple versions, empty string for unknown.",
               "title": "Aegis Version"
             }
+          },
+          {
+            "description": "Maximum number of stale flaws refreshed from OSIDB per request.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 400,
+              "description": "Maximum number of stale flaws refreshed from OSIDB per request.",
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -1526,6 +1580,11 @@
                       "skipped": 12,
                       "suggested": 133
                     }
+                  },
+                  "progress": {
+                    "complete": true,
+                    "refreshed_flaws": 142,
+                    "selected_flaws": 142
                   },
                   "total_flaws_processed": 142
                 },
