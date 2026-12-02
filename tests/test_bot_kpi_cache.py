@@ -1,13 +1,13 @@
 """Tests for the osidb-bot KPI cache engine (retry-until-complete contract).
 
-Each request resolves the selection, refreshes up to ``limit`` stale flaws from
-OSIDB, then scores the whole selection from the cache -- returning best-effort
-aggregates plus a ``progress`` block the client polls until ``complete``.
+Each request scans the flaw index under the caller's own OSIDB session,
+refreshes up to ``limit`` stale flaws from OSIDB, then scores the whole
+selection from the cache -- returning best-effort aggregates plus a
+``progress`` block the client polls until ``complete``.
 """
 
+import json
 import threading
-from datetime import UTC, datetime, timedelta
-from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -21,12 +21,10 @@ from aegis_ai_web.src.endpoints.bot_kpi import (
     BotKPICacheEntry,
     FlawCacheData,
     OSIDBTruncatedSelection,
-    SelectionStamp,
     _get_cache_path,
     _parse_cache,
     _read_cache,
     get_osidb_bot_kpi,
-    selection_signature,
 )
 from tests.utils.osidb_mock import (
     cached_flaw as _cached_flaw,
@@ -51,25 +49,13 @@ _BEARER_SYNC_DETAILED = (
 _DEFAULT_DT = "2025-06-01T00:00:00+00:00"
 
 # Bounds-ignoring session: the index phase re-returns every flaw no matter
-# the query's delta bounds -- several stamp-lifecycle tests rely on delta
-# queries re-seeing the whole world.
+# the query's date bounds.
 _make_session = make_osidb_session
-# Server-faithful session: the index phase honors the components filter and
-# the updated_dt bounds like the real server.
-_make_filtering_session = partial(make_osidb_session, filters="full")
 
 
-def _seed_cache(
-    cache_path: Path,
-    flaws: dict[str, FlawCacheData],
-    selections: dict[str, SelectionStamp] | None = None,
-) -> None:
-    """Write a per-flaw cache, optionally pre-stamping selections.
-
-    Stamp-age behavior (LRU eviction) is tested by constructing stamps at
-    chosen ``fetched_at`` instants rather than by sleeping.
-    """
-    entry = BotKPICacheEntry(flaws=flaws, selections=selections or {})
+def _seed_cache(cache_path: Path, flaws: dict[str, FlawCacheData]) -> None:
+    """Write a per-flaw cache."""
+    entry = BotKPICacheEntry(flaws=flaws)
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     cache_path.write_text(entry.model_dump_json())
 
@@ -116,59 +102,6 @@ def _make_ghost_session(real_flaws, ghost_ids):
     return session
 
 
-def _make_racing_session(pre_flaws, post_flaws):
-    """Mock OSIDB session that races the engine's validating queries.
-
-    The first query the engine issues sees the ``pre_flaws`` world; every
-    query after it sees ``post_flaws``, modeling a flaw entering the
-    selection (and another leaving it) between the engine's two queries.
-    The index phase honors the delta's ``updated_dt_gte`` bound like the
-    real server; the contact sequence is recorded on ``session.contacts``.
-    """
-    contacts: list[str] = []
-    issued = {"queries": 0}
-    by_cve = {flaw["cve_id"]: flaw for flaw in [*pre_flaws, *post_flaws]}
-
-    def _world():
-        issued["queries"] += 1
-        return post_flaws if issued["queries"] > 1 else pre_flaws
-
-    def _list_iterator(**kwargs):
-        requested = kwargs.get("cve_id")
-        if requested is not None:
-            contacts.append("batch")
-            results = []
-            for cve_id in requested:
-                if cve_id in by_cve:
-                    m = MagicMock()
-                    m.to_dict.return_value = by_cve[cve_id]
-                    results.append(m)
-            return iter(results)
-        gte = kwargs.get("updated_dt_gte")
-        contacts.append("delta" if gte is not None else "index")
-        stubs = []
-        for flaw in _world():
-            if gte is not None and datetime.fromisoformat(flaw["updated_dt"]) < gte:
-                continue
-            stub = MagicMock()
-            stub.to_dict.return_value = {
-                "cve_id": flaw["cve_id"],
-                "updated_dt": flaw["updated_dt"],
-            }
-            stubs.append(stub)
-        return iter(stubs)
-
-    def _count(**kwargs):
-        contacts.append("count")
-        return len(_world())
-
-    session = MagicMock()
-    session.flaws.retrieve_list_iterator.side_effect = _list_iterator
-    session.flaws.count.side_effect = _count
-    session.contacts = contacts
-    return session
-
-
 def _run_concurrently(target, count=2):
     """Run ``target`` in ``count`` threads and wait for all of them."""
     threads = [threading.Thread(target=target) for _ in range(count)]
@@ -189,8 +122,8 @@ def _batch_fetches(session):
 
 def _index_calls(session):
     """The flaw-index queries (everything but cve_id batch fetches), in call
-    order -- the sequence a test asserts on when distinguishing delta
-    validation, full rebuilds, and count queries."""
+    order -- what a test asserts on when separating index scans from batch
+    fetches."""
     return [
         call
         for call in session.flaws.retrieve_list_iterator.call_args_list
@@ -268,8 +201,6 @@ class TestCacheIO:
         ``flaw`` key must fail validation (not parse as an empty entry), so it is
         treated as absent and cleanly re-fetched rather than silently
         undercounting until every flaw's watermark advances."""
-        import json
-
         raw_flaw_json = json.dumps(
             {
                 "flaws": {
@@ -292,6 +223,27 @@ class TestCacheIO:
         cache_dir.write_text(raw_flaw_json)
         assert _read_cache() is None
 
+    def test_cache_with_legacy_selections_key_still_parses(self, cache_dir):
+        """A cache file written by the stamp-era schema (carrying a
+        ``selections`` key) must still deserialize -- the unknown key is
+        ignored -- so a schema upgrade reuses the per-flaw cache instead of
+        discarding it as corrupt."""
+        entry = BotKPICacheEntry(flaws={"CVE-2025-0001": _cached_flaw()})
+        legacy = json.loads(entry.model_dump_json())
+        legacy["selections"] = {
+            "|": {
+                "index": {"CVE-2025-0001": _DEFAULT_DT},
+                "fetched_at": "2025-06-01T00:00:00Z",
+            }
+        }
+        cache_dir.parent.mkdir(parents=True, exist_ok=True)
+        cache_dir.write_text(json.dumps(legacy))
+
+        cached = _read_cache()
+        assert cached is not None
+        assert set(cached.flaws) == {"CVE-2025-0001"}
+        assert cached.flaws["CVE-2025-0001"].bot_processed is True
+
     def test_repeat_read_of_unchanged_file_skips_the_handler(
         self, cache_dir, monkeypatch
     ):
@@ -310,11 +262,11 @@ class TestCacheIO:
 
 
 class TestScanSelectionTruncationGuard:
-    """A cold stamp is built from a count taken before the index scan; a
-    scan shorter than the count means truncation (the bindings' paginator
-    stops silently on a mid-scan server error), so the pair is retried once
-    and a persistent mismatch raises rather than stamping a partial
-    selection."""
+    """Every request's selection scan is guarded by an OSIDB count taken
+    before the index scan; a scan shorter than the count means truncation
+    (the bindings' paginator stops silently on a mid-scan server error), so
+    the pair is retried once and a persistent mismatch raises rather than
+    serving a partial selection."""
 
     @patch(f"{_BOT_KPI_MODULE}.osidb_bindings")
     @patch(f"{_BOT_KPI_MODULE}.get_settings")
@@ -324,7 +276,7 @@ class TestScanSelectionTruncationGuard:
         """A scan persistently shorter than the count raises
         OSIDBTruncatedSelection (an OSError, so the guarded call maps it to
         the retryable 503) after exactly one count+scan retry, and no cache
-        file is ever materialized (no stamp, no tombstones)."""
+        file is ever materialized (no tombstones)."""
         _mock_kpi_settings(mock_settings, cache_dir)
         assert issubclass(OSIDBTruncatedSelection, OSError)
         session = _make_session(*numbered_flaws(5))
@@ -356,7 +308,7 @@ class TestScanSelectionTruncationGuard:
     ):
         """A scan truncated once (a racing deletion, say) recovers when the
         fresh count agrees with the second scan: the selection is served and
-        stamped normally."""
+        cached normally."""
         _mock_kpi_settings(mock_settings, cache_dir)
         flaws = numbered_flaws(3)
         session = _make_session(*flaws)
@@ -381,505 +333,175 @@ class TestScanSelectionTruncationGuard:
         assert set(cached.flaws) == {f["cve_id"] for f in flaws}
 
 
-class TestSelectionStampLifecycle:
-    """The watermark-stamped selection index kept per filter signature.
-
-    A request whose signature has no stamp pays the full count+scan and
-    persists the stamp; a complete stamp is validated with a cheap delta
-    query (bounded near its watermark) plus a count that detects deletions;
-    an incomplete stamp is served as-is with zero OSIDB index contact so the
-    client's retry loop converges against a fixed target. At most four
-    signatures are stamped; the least recently stamped is evicted.
-    """
-
-    def _sole_stamp(self, cache_path: Path) -> SelectionStamp:
-        """The default signature's single persisted stamp, asserted to be
-        alone, so a second signature appearing (or the stamp vanishing)
-        fails loudly."""
-        cached = BotKPICacheEntry.model_validate_json(cache_path.read_text())
-        assert set(cached.selections) == {selection_signature(None, None, None)}
-        return cached.selections[selection_signature(None, None, None)]
+class TestPerRequestSelectionScan:
+    """No selection state is shared across requests: every request runs its
+    own count-guarded index scan under the caller's OSIDB session, however
+    warm the cache. The served selection therefore always reflects the
+    caller's current OSIDB view -- the flaws that caller can see, and any
+    flaw that entered or left the selection since the last request."""
 
     @patch(f"{_BOT_KPI_MODULE}.osidb_bindings")
     @patch(f"{_BOT_KPI_MODULE}.get_settings")
-    def test_first_request_scans_and_stamps(
+    def test_warm_cache_request_still_runs_the_index_query(
         self, mock_settings, mock_bindings, cache_dir
     ):
-        """A request for a filter signature with no stamp runs the guarding
-        count plus the full index query (birthday-bounded, never
-        watermark-bounded), fetches the stale flaws, and persists the
-        resulting stamp."""
-        _mock_kpi_settings(mock_settings, cache_dir)
-        session = _make_session(*numbered_flaws(2))
-        mock_bindings.new_session.return_value = session
-
-        started = datetime.now(UTC)
-        response = get_osidb_bot_kpi(detail=True)
-
-        assert session.flaws.count.call_count == 1
-        index_calls = _index_calls(session)
-        assert len(index_calls) == 1
-        assert index_calls[0].kwargs["created_dt_gte"] == OSIDB_BOT_BIRTHDAY
-        assert "updated_dt_gte" not in index_calls[0].kwargs
-        assert _batch_fetches(session) == [{"CVE-2025-0001", "CVE-2025-0002"}]
-        assert _progress(response).complete is True
-        assert len(_detail_entries(response)) == 2
-
-        stamp = self._sole_stamp(cache_dir)
-        assert stamp.fetched_at >= started
-        assert stamp.index == {
-            "CVE-2025-0001": _DEFAULT_DT,
-            "CVE-2025-0002": _DEFAULT_DT,
-        }
-        cached = BotKPICacheEntry.model_validate_json(cache_dir.read_text())
-        assert set(cached.flaws) == {"CVE-2025-0001", "CVE-2025-0002"}
-
-    @patch(f"{_BOT_KPI_MODULE}.osidb_bindings")
-    @patch(f"{_BOT_KPI_MODULE}.get_settings")
-    def test_complete_stamp_delta_validates_near_watermark_without_writing(
-        self, mock_settings, mock_bindings, cache_dir
-    ):
-        """A request whose complete stamp is unchanged validates it with a
-        delta query bounded near the stamp's watermark (minus clock-skew
-        slack), not the full unbounded scan; an empty delta and a matching
-        count write nothing at all."""
-        _mock_kpi_settings(mock_settings, cache_dir)
-        # The filtering session honors updated_dt bounds like the real
-        # server, so the delta query genuinely returns nothing: every flaw's
-        # watermark predates the stamp.
-        session = _make_filtering_session(*numbered_flaws(2))
-        mock_bindings.new_session.return_value = session
-
-        get_osidb_bot_kpi()
-        stamp = self._sole_stamp(cache_dir)
-        cached_json_stamped = cache_dir.read_text()
-        session.flaws.retrieve_list_iterator.reset_mock()
-        session.flaws.count.reset_mock()
-
-        get_osidb_bot_kpi()
-
-        assert session.flaws.retrieve_list_iterator.call_count == 1
-        delta_kwargs = session.flaws.retrieve_list_iterator.call_args.kwargs
-        bound = delta_kwargs.get("updated_dt_gte")
-        assert bound is not None
-        # Bounded near the stamp's watermark, i.e. a delta query rather
-        # than the full unbounded scan.
-        assert bound <= stamp.fetched_at
-        assert stamp.fetched_at - bound <= timedelta(minutes=5)
-        assert session.flaws.count.call_count == 1
-        assert _batch_fetches(session) == []
-        assert cache_dir.read_text() == cached_json_stamped
-
-    @patch(f"{_BOT_KPI_MODULE}.osidb_bindings")
-    @patch(f"{_BOT_KPI_MODULE}.get_settings")
-    def test_delta_reseeing_identical_watermarks_keeps_the_stamp(
-        self, mock_settings, mock_bindings, cache_dir
-    ):
-        """A delta re-seeing flaws at watermarks identical to the stamp's
-        (e.g. through the clock-skew slack window) is not a change: the
-        stamp stands and no write happens."""
-        _mock_kpi_settings(mock_settings, cache_dir)
-        # The bounds-ignoring session re-returns every flaw -- at the very
-        # watermarks the stamp already holds.
-        session = _make_session(*numbered_flaws(2))
-        mock_bindings.new_session.return_value = session
-
-        get_osidb_bot_kpi()
-        stamp_before = self._sole_stamp(cache_dir)
-        cached_json_stamped = cache_dir.read_text()
-        session.flaws.retrieve_list_iterator.reset_mock()
-
-        get_osidb_bot_kpi()
-
-        assert session.flaws.retrieve_list_iterator.call_count == 1
-        assert _batch_fetches(session) == []
-        assert self._sole_stamp(cache_dir) == stamp_before
-        assert cache_dir.read_text() == cached_json_stamped
-
-    @patch(f"{_BOT_KPI_MODULE}.osidb_bindings")
-    @patch(f"{_BOT_KPI_MODULE}.get_settings")
-    def test_delta_with_advanced_watermark_merges_and_restamps(
-        self, mock_settings, mock_bindings, cache_dir
-    ):
-        """A delta re-seeing a flaw whose watermark advanced merges it into
-        the index and re-stamps at the request time; the changed flaw is
-        stale again, refreshed within the limit, and re-scored."""
-        _mock_kpi_settings(mock_settings, cache_dir)
-        _seed_cache(cache_dir, {"CVE-2025-0001": _cached_flaw()})
-
-        edited = impact_flaw("CVE-2025-0001")
-        session = _make_session(edited)
-        mock_bindings.new_session.return_value = session
-
-        get_osidb_bot_kpi()
-        stamp_before = self._sole_stamp(cache_dir)
-
-        # The flaw is edited in OSIDB: watermark advances, impact changes.
-        edited["updated_dt"] = "2025-08-01T00:00:00+00:00"
-        edited["impact"] = "MODERATE"
-
-        mid = get_osidb_bot_kpi(detail=True)
-        stamp_after = self._sole_stamp(cache_dir)
-        assert stamp_after.index["CVE-2025-0001"] == "2025-08-01T00:00:00+00:00"
-        assert stamp_after.fetched_at > stamp_before.fetched_at
-        # The changed flaw became stale and was refreshed within the limit,
-        # so the response is complete and reflects the edit.
-        assert _progress(mid).refreshed_flaws == 1
-        assert _progress(mid).complete is True
-        assert mid.features["impact"].modified == 1
-        assert _batch_fetches(session) == [{"CVE-2025-0001"}]
-
-        final = get_osidb_bot_kpi()
-        assert _progress(final).complete is True
-        assert final.features["impact"].modified == 1
-
-    @patch(f"{_BOT_KPI_MODULE}.osidb_bindings")
-    @patch(f"{_BOT_KPI_MODULE}.get_settings")
-    def test_retries_converge_against_the_stamped_target(
-        self, mock_settings, mock_bindings, cache_dir
-    ):
-        """Retries against an incomplete stamp (any selected flaw still
-        stale) serve the stamp as-is -- no count, no index or delta query,
-        only the ≤limit batch fetches -- and keep serving the same target
-        even as OSIDB gains flaws: the stamp is never re-validated until the
-        refresh completes, so selected_flaws cannot move under the client."""
-        _mock_kpi_settings(mock_settings, cache_dir)
-        flaws = numbered_flaws(5)
-        # The stamp covers all five flaws but nothing is cached yet:
-        # mid-convergence.
-        _seed_cache(
-            cache_dir,
-            {},
-            {
-                selection_signature(None, None, None): SelectionStamp(
-                    index={f["cve_id"]: f["updated_dt"] for f in flaws},
-                    fetched_at=datetime.now(UTC),
-                )
-            },
-        )
-        # A fresh session per request; the later ones would list a sixth
-        # flaw that appeared after the stamp was written.
-        sessions = [
-            _make_session(*flaws),
-            _make_session(*flaws, impact_flaw("CVE-2025-0006")),
-            _make_session(*flaws, impact_flaw("CVE-2025-0006")),
-        ]
-        mock_bindings.new_session.side_effect = sessions
-
-        responses = _retry_until_complete(limit=2)
-
-        # The target stayed the stamped five flaws throughout, never the
-        # six OSIDB now lists; the refresh advanced 2 -> 4 -> 5.
-        assert [_progress(r).selected_flaws for r in responses] == [5, 5, 5]
-        assert [_progress(r).refreshed_flaws for r in responses] == [2, 4, 5]
-        assert [_progress(r).complete for r in responses] == [False, False, True]
-        assert responses[-1].total_flaws_processed == 5
-        # No request of the run was ever consulted for the index or count:
-        # each served the stamp and fetched only its own slice.
-        for session in sessions:
-            assert _index_calls(session) == []
-            assert session.flaws.count.call_count == 0
-        assert _batch_fetches(sessions[0]) == [{"CVE-2025-0001", "CVE-2025-0002"}]
-        assert _batch_fetches(sessions[1]) == [{"CVE-2025-0003", "CVE-2025-0004"}]
-        assert _batch_fetches(sessions[2]) == [{"CVE-2025-0005"}]
-
-    @patch(f"{_BOT_KPI_MODULE}.osidb_bindings")
-    @patch(f"{_BOT_KPI_MODULE}.get_settings")
-    def test_each_filter_signature_gets_its_own_stamp(
-        self, mock_settings, mock_bindings, cache_dir
-    ):
-        """Two filter scopes stamp independently: the component-scoped
-        selection and the unfiltered selection each keep their own index,
-        and each scope's next request validates against its own stamp."""
-        _mock_kpi_settings(mock_settings, cache_dir)
-        kernel = impact_flaw("CVE-2025-0001", _components=["kernel"])
-        openssl = impact_flaw("CVE-2025-0002", _components=["openssl"])
-        session = make_osidb_session(kernel, openssl, filters="component")
-        mock_bindings.new_session.return_value = session
-
-        _seed_cache(
-            cache_dir,
-            {
-                "CVE-2025-0001": _cached_flaw(cve_id="CVE-2025-0001"),
-                "CVE-2025-0002": _cached_flaw(cve_id="CVE-2025-0002"),
-            },
-        )
-
-        get_osidb_bot_kpi(component="kernel")
-        get_osidb_bot_kpi()
-
-        cached = BotKPICacheEntry.model_validate_json(cache_dir.read_text())
-        assert len(cached.selections) == 2
-        # One signature holds exactly the kernel selection, the other the
-        # whole two-flaw selection.
-        assert {frozenset(stamp.index) for stamp in cached.selections.values()} == {
-            frozenset({"CVE-2025-0001"}),
-            frozenset({"CVE-2025-0001", "CVE-2025-0002"}),
-        }
-
-        # Each scope's next request delta-validates its own stamp (one
-        # bounded query), never a full re-scan.
-        session.flaws.retrieve_list_iterator.reset_mock()
-        get_osidb_bot_kpi(component="kernel")
-        get_osidb_bot_kpi()
-        index_calls = _index_calls(session)
-        assert len(index_calls) == 2
-        assert all(call.kwargs.get("updated_dt_gte") for call in index_calls)
-
-    @patch(f"{_BOT_KPI_MODULE}.osidb_bindings")
-    @patch(f"{_BOT_KPI_MODULE}.get_settings")
-    def test_fifth_distinct_signature_evicts_the_least_recently_stamped(
-        self, mock_settings, mock_bindings, cache_dir
-    ):
-        """At most four filter signatures keep stamps; a fifth distinct
-        signature evicts the least recently stamped one, not the newest."""
+        """A request over a fully fresh cache still issues the guarding
+        count and the full, birthday-bounded index query -- never a
+        watermark-bounded delta over a persisted selection -- fetches
+        nothing, and writes nothing."""
         _mock_kpi_settings(mock_settings, cache_dir)
         flaws = numbered_flaws(2)
-        now = datetime.now(UTC)
-        dates = [datetime(2025, 1, day, tzinfo=UTC) for day in (1, 2, 3, 4)]
-        ages = (
-            timedelta(hours=4),
-            timedelta(hours=3),
-            timedelta(hours=2),
-            timedelta(hours=1),
-        )
-
-        def _sig(changed_after):
-            return selection_signature(changed_after, None, None)
-
         _seed_cache(
-            cache_dir,
-            {f["cve_id"]: _cached_flaw(cve_id=f["cve_id"]) for f in flaws},
-            {
-                _sig(date): SelectionStamp(
-                    index={f["cve_id"]: f["updated_dt"] for f in flaws},
-                    fetched_at=now - age,
-                )
-                for date, age in zip(dates, ages, strict=True)
-            },
+            cache_dir, {f["cve_id"]: _cached_flaw(cve_id=f["cve_id"]) for f in flaws}
         )
+        seeded_json = cache_dir.read_text()
         session = _make_session(*flaws)
         mock_bindings.new_session.return_value = session
 
-        fifth = datetime(2025, 2, 1, tzinfo=UTC)
-        response = get_osidb_bot_kpi(changed_after=fifth)
-        assert response.total_flaws_processed == 2
-
-        cached = BotKPICacheEntry.model_validate_json(cache_dir.read_text())
-        # The oldest stamp (Jan 1) was evicted; the newer three and the
-        # fifth remain.
-        assert set(cached.selections) == {_sig(date) for date in dates[1:]} | {
-            _sig(fifth)
-        }
-
-    @patch(f"{_BOT_KPI_MODULE}.osidb_bindings")
-    @patch(f"{_BOT_KPI_MODULE}.get_settings")
-    def test_nothing_stale_request_persists_new_stamp(
-        self, mock_settings, mock_bindings, cache_dir
-    ):
-        """Regression test: a request that finds nothing stale must still
-        persist a newly resolved stamp, or an already-fresh selection with
-        no stamp for its signature re-ran the full index scan on every
-        request."""
-        _mock_kpi_settings(mock_settings, cache_dir)
-        seeded = {"CVE-2025-0001": _cached_flaw()}
-        _seed_cache(cache_dir, seeded)
-        session = _make_session(*numbered_flaws(1))
-        mock_bindings.new_session.return_value = session
-
         first = get_osidb_bot_kpi()
-        assert first.total_flaws_processed == 1
-        # The first request paid the guarding count and the full, unbounded
-        # index query, and wrote only the stamp (nothing was fetched).
-        assert session.flaws.count.call_count == 1
-        index_calls = _index_calls(session)
-        assert len(index_calls) == 1
-        assert "updated_dt_gte" not in index_calls[0].kwargs
-        assert _batch_fetches(session) == []
-        cached = BotKPICacheEntry.model_validate_json(cache_dir.read_text())
-        assert cached.flaws == seeded
-        cache_json_after_first = cache_dir.read_text()
+        assert _progress(first).complete is True
+        assert first.total_flaws_processed == 2
 
-        session.flaws.retrieve_list_iterator.reset_mock()
-        session.flaws.count.reset_mock()
         second = get_osidb_bot_kpi()
-        assert second.total_flaws_processed == 1
+        assert _progress(second).complete is True
 
-        # The second request is only a count and a delta query bounded near
-        # the stamp's watermark...
-        assert session.flaws.count.call_count == 1
-        assert session.flaws.retrieve_list_iterator.call_count == 1
-        bound = session.flaws.retrieve_list_iterator.call_args.kwargs.get(
-            "updated_dt_gte"
+        # Each request paid its own count plus full index query...
+        assert session.flaws.count.call_count == 2
+        index_calls = _index_calls(session)
+        assert len(index_calls) == 2
+        assert all(
+            call.kwargs["created_dt_gte"] == OSIDB_BOT_BIRTHDAY for call in index_calls
         )
-        assert bound is not None
-        assert bound <= self._sole_stamp(cache_dir).fetched_at
-        # ...that fetches and writes nothing.
-        assert _batch_fetches(session) == []
-        assert cache_dir.read_text() == cache_json_after_first
-
-
-class TestDeletionDetection:
-    """Deletions, which delta queries cannot see, are caught by a cheap
-    OSIDB count over the same selection filters as the index (never the
-    delta's watermark bound). A count below the stamp's index size rebuilds
-    the selection with the full query; a count at or above it means delta
-    extension only."""
-
-    @patch(f"{_BOT_KPI_MODULE}.osidb_bindings")
-    @patch(f"{_BOT_KPI_MODULE}.get_settings")
-    def test_lower_count_rebuilds_selection_in_full_and_restamps(
-        self, mock_settings, mock_bindings, cache_dir
-    ):
-        """A flaw that left the selection stays in the stamped index (the
-        delta only adds and updates), but the count catches it: the request
-        re-runs the full unbounded index query and re-stamps the shrunken
-        selection, while the deleted flaw's cache entry is retained
-        (selection never evicts)."""
-        _mock_kpi_settings(mock_settings, cache_dir)
-        flaws = numbered_flaws(3)
-        seeded_flaws = {f["cve_id"]: _cached_flaw(cve_id=f["cve_id"]) for f in flaws}
-        _seed_cache(
-            cache_dir,
-            seeded_flaws,
-            {
-                selection_signature(None, None, None): SelectionStamp(
-                    index={f["cve_id"]: f["updated_dt"] for f in flaws},
-                    fetched_at=datetime.now(UTC),
-                )
-            },
-        )
-        # OSIDB now lists only the first two flaws; the third was deleted.
-        session = _make_session(*flaws[:2])
-        # The count agrees with the listing: two of the stamp's three.
-        session.flaws.count.side_effect = lambda **kwargs: 2
-        mock_bindings.new_session.return_value = session
-
-        started = datetime.now(UTC)
-        response = get_osidb_bot_kpi(detail=True)
-
-        # The count query carries the selection filters -- never the
-        # delta's watermark bound -- so it counts the same set the index
-        # selects.
+        assert all("updated_dt_gte" not in call.kwargs for call in index_calls)
+        # The count carries the same selection filters as the index -- never
+        # a watermark bound.
         count_kwargs = session.flaws.count.call_args.kwargs
         assert count_kwargs["workflow_state"] == "DONE"
         assert count_kwargs["created_dt_gte"] == OSIDB_BOT_BIRTHDAY
         assert count_kwargs["cve_id__isempty"] is False
         assert "updated_dt_gte" not in count_kwargs
-
-        # Delta validation first, then the deficit-triggered full rebuild
-        # -- unbounded by any watermark, still birthday-bounded.
-        index_calls = _index_calls(session)
-        assert len(index_calls) == 2
-        assert index_calls[0].kwargs["updated_dt_gte"] is not None
-        assert "updated_dt_gte" not in index_calls[1].kwargs
-        assert index_calls[1].kwargs["created_dt_gte"] == OSIDB_BOT_BIRTHDAY
-
-        assert _progress(response).selected_flaws == 2
-        assert _progress(response).complete is True
-        assert response.total_flaws_processed == 2
-        cached = BotKPICacheEntry.model_validate_json(cache_dir.read_text())
-        # The shrunken selection replaced the stamp...
-        stamp = cached.selections[selection_signature(None, None, None)]
-        assert stamp.index == {
-            "CVE-2025-0001": _DEFAULT_DT,
-            "CVE-2025-0002": _DEFAULT_DT,
-        }
-        assert stamp.fetched_at >= started
-        # The rebuild is index-only (the survivors were already fresh)...
+        # ...and a fresh selection fetched and wrote nothing.
         assert _batch_fetches(session) == []
-        # ...and the deleted flaw's cache entry is retained, not pruned.
-        assert set(cached.flaws) == set(seeded_flaws)
+        assert cache_dir.read_text() == seeded_json
 
     @patch(f"{_BOT_KPI_MODULE}.osidb_bindings")
     @patch(f"{_BOT_KPI_MODULE}.get_settings")
-    def test_count_at_or_above_index_size_never_rebuilds_in_full(
+    def test_served_selection_follows_the_callers_own_index_query(
         self, mock_settings, mock_bindings, cache_dir
     ):
-        """Only a deficit rebuilds: a validating count above the stamp's
-        index size (a surplus is not a deletion signal) stays
-        delta-extension only, and the cold scan's own guard counts too."""
+        """The served CVEs (and their cached detail) are scoped to the
+        caller's own index query: a caller whose OSIDB read group cannot see
+        a flaw is never served that flaw's records -- even mid-convergence of
+        a wider caller's refresh, and even once the wider caller has cached
+        the flaw -- and never tombstones or evicts what it cannot see."""
         _mock_kpi_settings(mock_settings, cache_dir)
-        session = _make_filtering_session(*numbered_flaws(2))
-        # Two counts in request order: the cold scan's guard (== index
-        # size), then a validating request with a surplus count.
-        session.flaws.count.side_effect = [2, 5]
-        mock_bindings.new_session.return_value = session
+        visible = impact_flaw("CVE-2025-0001")
+        invisible = impact_flaw("CVE-2025-0002")
+        sessions = [
+            _make_session(visible, invisible),  # caller A: sees both
+            _make_session(visible),  # caller B: sees only the first
+            _make_session(visible, invisible),
+            _make_session(visible),
+        ]
+        mock_bindings.new_session.side_effect = sessions
 
-        # Cold request: the stamp is built by the guarding count plus the
-        # full query alone.
-        first = get_osidb_bot_kpi()
-        assert first.total_flaws_processed == 2
-        assert len(_index_calls(session)) == 1
-        assert "updated_dt_gte" not in _index_calls(session)[0].kwargs
-        cache_json_stamped = cache_dir.read_text()
+        # Caller A's refresh is deliberately left mid-convergence.
+        wide = get_osidb_bot_kpi(detail=True, limit=1)
+        assert _progress(wide).selected_flaws == 2
+        assert _progress(wide).complete is False
 
-        # Validating request with a surplus count: delta only, no write.
-        assert get_osidb_bot_kpi().total_flaws_processed == 2
+        # Caller B is served exactly its own one-flaw selection -- never
+        # caller A's in-flight two-flaw one -- and completes against it.
+        narrow = get_osidb_bot_kpi(detail=True)
+        assert _progress(narrow).selected_flaws == 1
+        assert _progress(narrow).complete is True
+        assert narrow.total_flaws_processed == 1
+        assert {e.cve_id for e in _detail_entries(narrow)} == {"CVE-2025-0001"}
 
-        # One full query (the cold start) plus one bounded delta; the only
-        # flaw fetch was the cold start's.
-        index_calls = _index_calls(session)
-        assert len(index_calls) == 2
-        assert index_calls[1].kwargs["updated_dt_gte"] is not None
-        assert _batch_fetches(session) == [{"CVE-2025-0001", "CVE-2025-0002"}]
-        assert cache_dir.read_text() == cache_json_stamped
+        # Caller A's retry completes, caching the flaw B cannot see...
+        wide_again = get_osidb_bot_kpi(detail=True)
+        assert _progress(wide_again).complete is True
+        assert wide_again.total_flaws_processed == 2
 
-    @patch(f"{_BOT_KPI_MODULE}.osidb_bindings")
-    @patch(f"{_BOT_KPI_MODULE}.get_settings")
-    def test_flaw_entering_between_count_and_delta_rebuilds_selection(
-        self, mock_settings, mock_bindings, cache_dir
-    ):
-        """Regression test for the count/delta ordering race: a flaw
-        entering the selection between the two queries is caught by the
-        delta and merged, so the merged index outgrows the count and the
-        selection is rebuilt with the full query -- the stale stamp is
-        never served. With the count read after the delta, the newcomer
-        offset the departed flaw and ``count >= len(index)`` let a stale
-        stamp through."""
-        _mock_kpi_settings(mock_settings, cache_dir)
-
-        stamped = numbered_flaws(2)
-        # The newcomer entered the selection half an hour ago -- after the
-        # stamp's hour-old watermark (minus the delta's clock-skew slack),
-        # so the delta query sees it while the stamped flaws' year-old
-        # watermarks stay outside the delta window.
-        newcomer = impact_flaw(
-            "CVE-2025-0003",
-            updated_dt=(datetime.now(UTC) - timedelta(minutes=30)).isoformat(),
-        )
-        _seed_cache(
-            cache_dir,
-            {f["cve_id"]: _cached_flaw(cve_id=f["cve_id"]) for f in stamped},
-            {
-                selection_signature(None, None, None): SelectionStamp(
-                    index={f["cve_id"]: f["updated_dt"] for f in stamped},
-                    fetched_at=datetime.now(UTC) - timedelta(hours=1),
-                )
-            },
-        )
-        # The race lands between the engine's first and second validating
-        # query: the first sees flaw 0002 still present, every later one
-        # sees it gone and the newcomer in.
-        session = _make_racing_session(
-            pre_flaws=stamped, post_flaws=[stamped[0], newcomer]
-        )
-        mock_bindings.new_session.return_value = session
-
-        response = get_osidb_bot_kpi(detail=True)
-
-        # The rebuilt selection is served, never the stale stamp.
-        assert response.total_flaws_processed == 2
-        assert _progress(response).complete is True
-        # The race was caught as designed: the count ran first (over the
-        # pre-race world), the delta saw the newcomer, the merged index
-        # outgrew the count, and the guarding count + full rebuild resolved
-        # the true selection.
-        assert session.contacts == ["count", "delta", "count", "index", "batch"]
-        # The rebuilt index replaced the stale stamp.
+        # ...yet caller B is still served only its own selection, and the
+        # invisible flaw's cache entry survives B's request untouched.
+        narrow_again = get_osidb_bot_kpi(detail=True)
+        assert _progress(narrow_again).selected_flaws == 1
+        assert _progress(narrow_again).complete is True
+        assert {e.cve_id for e in _detail_entries(narrow_again)} == {"CVE-2025-0001"}
+        assert _batch_fetches(sessions[1]) == []
+        assert _batch_fetches(sessions[3]) == []
         cached = BotKPICacheEntry.model_validate_json(cache_dir.read_text())
-        stamp = cached.selections[selection_signature(None, None, None)]
-        assert set(stamp.index) == {"CVE-2025-0001", "CVE-2025-0003"}
+        assert set(cached.flaws) == {"CVE-2025-0001", "CVE-2025-0002"}
+        assert cached.flaws["CVE-2025-0002"].bot_processed is True
+
+    @patch(f"{_BOT_KPI_MODULE}.osidb_bindings")
+    @patch(f"{_BOT_KPI_MODULE}.get_settings")
+    def test_retries_converge_against_a_selection_that_grows_mid_refresh(
+        self, mock_settings, mock_bindings, cache_dir
+    ):
+        """With no cross-request selection state, each retry re-scans the
+        index under its own session, so the target follows OSIDB: a flaw
+        entering the selection mid-convergence joins the next retry's target
+        (selected_flaws moves under the client) and the loop still
+        converges."""
+        _mock_kpi_settings(mock_settings, cache_dir)
+        flaws = numbered_flaws(5)
+        newcomer = impact_flaw("CVE-2025-0006")
+        sessions = [
+            _make_session(*flaws),
+            _make_session(*flaws, newcomer),
+            _make_session(*flaws, newcomer),
+        ]
+        mock_bindings.new_session.side_effect = sessions
+
+        responses = _retry_until_complete(limit=2)
+
+        assert [_progress(r).selected_flaws for r in responses] == [5, 6, 6]
+        assert [_progress(r).refreshed_flaws for r in responses] == [2, 4, 6]
+        assert [_progress(r).complete for r in responses] == [False, False, True]
+        assert responses[-1].total_flaws_processed == 6
+        # Every request ran its own guarding count and index query, and
+        # fetched only its own slice of the stale flaws.
+        for session in sessions:
+            assert session.flaws.count.call_count == 1
+            assert len(_index_calls(session)) == 1
+        assert _batch_fetches(sessions[0]) == [{"CVE-2025-0001", "CVE-2025-0002"}]
+        assert _batch_fetches(sessions[1]) == [{"CVE-2025-0003", "CVE-2025-0004"}]
+        assert _batch_fetches(sessions[2]) == [{"CVE-2025-0005", "CVE-2025-0006"}]
+
+    @patch(f"{_BOT_KPI_MODULE}.osidb_bindings")
+    @patch(f"{_BOT_KPI_MODULE}.get_settings")
+    def test_flaw_deleted_between_requests_leaves_the_selection(
+        self, mock_settings, mock_bindings, cache_dir
+    ):
+        """A flaw deleted from OSIDB between requests simply drops out of
+        the next request's own index scan: it is no longer selected or
+        scored, while its cache entry is retained (selection never evicts)
+        in case the flaw returns."""
+        _mock_kpi_settings(mock_settings, cache_dir)
+        flaws = numbered_flaws(3)
+        survivors = flaws[:2]
+        before = _make_session(*flaws)
+        after = _make_session(*survivors)
+        mock_bindings.new_session.side_effect = [before, after]
+
+        first = get_osidb_bot_kpi()
+        assert _progress(first).selected_flaws == 3
+        assert first.total_flaws_processed == 3
+
+        second = get_osidb_bot_kpi(detail=True)
+        assert _progress(second).selected_flaws == 2
+        assert _progress(second).complete is True
+        assert second.total_flaws_processed == 2
+        assert {e.cve_id for e in _detail_entries(second)} == {
+            f["cve_id"] for f in survivors
+        }
+        # The survivors were already fresh: nothing was re-fetched...
+        assert _batch_fetches(after) == []
+        # ...and the deleted flaw's cache entry is retained, not pruned.
+        cached = BotKPICacheEntry.model_validate_json(cache_dir.read_text())
+        assert set(cached.flaws) == {f["cve_id"] for f in flaws}
 
 
 class TestIncrementalRefresh:
@@ -1064,6 +686,37 @@ class TestGetOsidbBotKpiCaching:
 
     @patch("aegis_ai_web.src.endpoints.bot_kpi.osidb_bindings")
     @patch("aegis_ai_web.src.endpoints.bot_kpi.get_settings")
+    def test_edited_flaw_is_refetched_and_rescored(
+        self, mock_settings, mock_bindings, cache_dir
+    ):
+        """A cached flaw whose OSIDB watermark advanced is re-fetched within
+        the limit and re-scored from the fresh data -- its cached records
+        are overwritten, not merged -- so the aggregate reflects the edit."""
+        _mock_kpi_settings(mock_settings, cache_dir)
+        # Cached state: the bot's impact suggestion was kept.
+        _seed_cache(cache_dir, {"CVE-2025-0001": _cached_flaw(applied=1)})
+
+        edited = impact_flaw(
+            "CVE-2025-0001",
+            suggested="LOW",
+            current="MODERATE",
+            updated_dt="2025-08-01T00:00:00+00:00",
+        )
+        session = _make_session(edited)
+        mock_bindings.new_session.return_value = session
+
+        response = get_osidb_bot_kpi()
+
+        assert _progress(response).complete is True
+        assert response.total_flaws_processed == 1
+        assert response.features["impact"].modified == 1
+        assert response.features["impact"].kept == 0
+        assert _batch_fetches(session) == [{"CVE-2025-0001"}]
+        cached = BotKPICacheEntry.model_validate_json(cache_dir.read_text())
+        assert cached.flaws["CVE-2025-0001"].updated_dt == "2025-08-01T00:00:00+00:00"
+
+    @patch("aegis_ai_web.src.endpoints.bot_kpi.osidb_bindings")
+    @patch("aegis_ai_web.src.endpoints.bot_kpi.get_settings")
     def test_corrupt_cache_falls_back_to_full_query(
         self, mock_settings, mock_bindings, cache_dir
     ):
@@ -1162,8 +815,8 @@ class TestGetOsidbBotKpiCaching:
         session = make_osidb_session(kernel_flaw, other_flaw, filters="component")
         mock_bindings.new_session.return_value = session
 
-        # The first request persists the kernel-scope stamp; snapshot
-        # after it.
+        # The first request warms the kernel scope's cache; snapshot after
+        # it.
         get_osidb_bot_kpi(component="kernel")
         cached_json = cache_dir.read_text()
 
@@ -1222,22 +875,17 @@ class TestErrorMapping:
     def test_count_oserror_is_503_and_writes_nothing(
         self, mock_settings, mock_bindings, cache_dir
     ):
-        """An OSError during the validation count surfaces as a retryable
-        503 and writes nothing -- not even a re-stamp. Were a count failure
-        ever swallowed and defaulted to 0, every selected flaw would read
-        as deleted and an empty selection would be served as a 200."""
+        """An OSError during the guarding count -- the first OSIDB call of
+        every request -- surfaces as a retryable 503 and writes nothing.
+        Were a count failure ever swallowed and defaulted to 0, the
+        truncation guard would be blinded and a mid-scan OSIDB failure
+        would silently undercount the metrics as a 200."""
         _mock_kpi_settings(mock_settings, cache_dir)
 
         flaws = numbered_flaws(2)
         _seed_cache(
             cache_dir,
             {flaw["cve_id"]: _cached_flaw(cve_id=flaw["cve_id"]) for flaw in flaws},
-            {
-                selection_signature(None, None, None): SelectionStamp(
-                    index={flaw["cve_id"]: flaw["updated_dt"] for flaw in flaws},
-                    fetched_at=datetime.now(UTC),
-                )
-            },
         )
         seeded_json = cache_dir.read_text()
 
@@ -1291,13 +939,13 @@ class TestBearerSessionNon200Isolation:
                 results = [
                     _stub(by_cve[cve_id]) for cve_id in requested if cve_id in by_cve
                 ]
-            else:  # the flaw-index query (and a count, were one issued)
+            else:  # the guarding count and the flaw-index query
                 results = [
                     _stub({"cve_id": f["cve_id"], "updated_dt": f["updated_dt"]})
                     for f in flaws
                 ]
             # next_=None ends the iterator after one page; count matches the
-            # whole selection so a count query would also answer correctly.
+            # whole selection so the guarding count also answers correctly.
             return SimpleNamespace(
                 status_code=200,
                 parsed=SimpleNamespace(results=results, next_=None, count=len(flaws)),

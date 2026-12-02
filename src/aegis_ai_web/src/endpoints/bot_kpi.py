@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -420,12 +420,11 @@ def _selection_filters(
     changed_after: datetime | None = None,
     changed_before: datetime | None = None,
     component: str | None = None,
-    updated_since: datetime | None = None,
 ) -> dict[str, Any]:
     """OSIDB filter kwargs selecting exactly the flaws a request covers.
 
     Shared by the index iterator (see :func:`_fetch_flaw_index`) and the
-    count query that detects deletions (see :func:`resolve_selection`), so
+    count query that detects truncation (see :func:`_scan_selection`), so
     the two can never drift apart.
     """
     kwargs: dict[str, Any] = {
@@ -433,11 +432,8 @@ def _selection_filters(
         "created_dt_gte": OSIDB_BOT_BIRTHDAY,
         "cve_id__isempty": False,
     }
-    lower_bounds = [
-        as_utc(bound) for bound in (changed_after, updated_since) if bound is not None
-    ]
-    if lower_bounds:
-        kwargs["updated_dt_gte"] = max(lower_bounds)
+    if changed_after is not None:
+        kwargs["updated_dt_gte"] = as_utc(changed_after)
     if changed_before is not None:
         kwargs["updated_dt_lte"] = changed_before
     if component is not None:
@@ -451,7 +447,6 @@ def _fetch_flaw_index(
     changed_after: datetime | None = None,
     changed_before: datetime | None = None,
     component: str | None = None,
-    updated_since: datetime | None = None,
 ) -> dict[str, str]:
     """Fetch a cheap ``{cve_id: updated_dt}`` index of the selected DONE flaws.
 
@@ -473,16 +468,11 @@ def _fetch_flaw_index(
     the KPI scores against). These drive *selection* only: they never invalidate
     a cache entry, which is refreshed solely when its own ``updated_dt`` advances
     (see :func:`_fetch_with_cache``).
-
-    ``updated_since`` bounds the query to flaws updated since a watermark,
-    turning it into a delta query for stamp validation (see
-    :func:`resolve_selection`); when both bounds apply, the later one wins.
     """
     kwargs = _selection_filters(
         changed_after=changed_after,
         changed_before=changed_before,
         component=component,
-        updated_since=updated_since,
     )
     kwargs["include_fields"] = "cve_id,updated_dt"
     kwargs["limit"] = 1000
@@ -648,19 +638,6 @@ class FlawCacheData(BaseModel):
     fields: dict[str, list[SuggestionRecord]] = {}
 
 
-class SelectionStamp(BaseModel):
-    """The OSIDB flaw index for one selection, watermark-stamped.
-
-    ``index`` maps cve_id to the flaw's OSIDB ``updated_dt`` watermark at the
-    time the selection was last validated. ``fetched_at`` is recorded *before*
-    the validating query is issued, so anything updated during a long query is
-    re-seen by the next delta (monotone-safe).
-    """
-
-    index: dict[str, str]
-    fetched_at: datetime
-
-
 class BotKPICacheEntry(BaseModel):
     """On-disk cache of each DONE flaw's compact KPI-relevant records.
 
@@ -673,17 +650,9 @@ class BotKPICacheEntry(BaseModel):
     what lets a flaw be correctly re-scored if it's edited again after the bot's
     initial pass: its entry is simply overwritten and the aggregate is recomputed
     from scratch over the selected CVE IDs.
-
-    ``selections`` holds the watermark-stamped selection index (see
-    :class:`SelectionStamp`) per filter signature: a request whose stamped
-    selection is still being refreshed reuses the stamp without OSIDB index
-    contact, while a complete one is validated with a cheap delta query
-    instead of a full scan (see :func:`resolve_selection`).
-    ``_SELECTION_STAMP_LIMIT`` bounds how many signatures are kept.
     """
 
     flaws: dict[str, FlawCacheData]
-    selections: dict[str, SelectionStamp] = {}
 
     @property
     def total_flaws_processed(self) -> int:
@@ -913,47 +882,13 @@ def as_utc(value: datetime) -> datetime:
     return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
 
 
-def selection_signature(
-    changed_after: datetime | None,
-    changed_before: datetime | None,
-    component: str | None,
-) -> str:
-    """Identify the selection a stamp belongs to, from its filter triple."""
-    return "|".join(
-        (
-            changed_after.isoformat() if changed_after is not None else "",
-            changed_before.isoformat() if changed_before is not None else "",
-            component or "",
-        )
-    )
-
-
-# A stamp is re-validated by a delta query bounded to flaws updated since its
-# watermark; one minute of slack absorbs clock skew between OSIDB and this
-# host (re-seeing a flaw is harmless -- the merge is idempotent).
-_SELECTION_DELTA_SLACK = timedelta(minutes=1)
-
-# Filter signatures whose stamped indexes are kept in the cache file;
-# interleaved filter scopes beyond this evict the least recently stamped.
-_SELECTION_STAMP_LIMIT = 4
-
-
-def evict_old_stamps(stamps: dict[str, SelectionStamp]) -> None:
-    """Keep the most recently stamped ``_SELECTION_STAMP_LIMIT`` signatures."""
-    if len(stamps) <= _SELECTION_STAMP_LIMIT:
-        return
-    by_recency = sorted(stamps, key=lambda sig: as_utc(stamps[sig].fetched_at))
-    for signature in by_recency[: len(stamps) - _SELECTION_STAMP_LIMIT]:
-        del stamps[signature]
-
-
 class OSIDBTruncatedSelection(OSError):
     """The OSIDB flaw index scan returned fewer flaws than OSIDB counts.
 
     The generated OSIDB list iterators treat a non-200 page as the end of
     results (the bearer session raises, but the stock bindings' paginator
     simply stops), so a mid-scan server error would otherwise silently
-    truncate the selection -- and, once stamped, persist the loss.
+    truncate the selection and undercount the metrics.
     Subclasses OSError so ``guarded_osidb_call`` maps it to a retryable 503.
     """
 
@@ -972,7 +907,7 @@ def _scan_selection(
     or a deletion that raced the scan, so both the count and the scan are
     repeated once (a racing deletion then shows in the fresh count) before
     giving up. Two attempts bound the cost; a persistent mismatch raises
-    rather than stamping a partial selection.
+    rather than serving a partial selection.
     """
     filters = _selection_filters(
         changed_after=changed_after,
@@ -997,87 +932,6 @@ def _scan_selection(
     raise OSIDBTruncatedSelection(
         f"OSIDB flaw index scan returned {len(index)} flaws; OSIDB counts {count}"
     )
-
-
-def resolve_selection(
-    osidb: Any,
-    cached: BotKPICacheEntry | None,
-    *,
-    changed_after: datetime | None,
-    changed_before: datetime | None,
-    component: str | None,
-) -> tuple[dict[str, str], str, SelectionStamp | None]:
-    """Resolve the selection index, reusing the signature's stamped index.
-
-    Returns the index to serve, its filter signature, and the stamp to
-    persist when resolution changed it (None means unchanged, so the common
-    warm path stays write-free).
-
-    An *incomplete* stamped selection (any selected flaw still stale in the
-    cache) is served as-is with no OSIDB index contact: the client's retry
-    loop converges against a fixed target, so ``progress.complete`` is
-    reachable by construction even while OSIDB receives updates. A complete
-    stamp is validated with a delta query over flaws updated since its
-    watermark -- measured at ~0.25s for an hour of updates versus the
-    ~150s full scan for 72k flaws. Deletions, which delta queries cannot
-    see, are detected by an OSIDB count: when OSIDB holds fewer flaws than
-    the stamp's index, the selection is rebuilt in full. A missing stamp
-    always falls back to a full scan (self-healing, never an error).
-    """
-    signature = selection_signature(changed_after, changed_before, component)
-    stamp = cached.selections.get(signature) if cached is not None else None
-    flaws = cached.flaws if cached is not None else {}
-
-    if stamp is not None and any(
-        _needs_fetch(flaws.get(cve_id), updated_dt)
-        for cve_id, updated_dt in stamp.index.items()
-    ):
-        # Mid-convergence against this stamp: serve it unchanged so the
-        # retry loop's target cannot move under the client.
-        return stamp.index, signature, None
-
-    fetched_at = datetime.now(UTC)
-    if stamp is not None:
-        # Count *before* the delta query: a flaw entering the selection
-        # between the two queries is then caught by the delta (and merged
-        # into the index), so a fresh addition can never offset a departed
-        # flaw and sneak a stale stamp past the comparison below.
-        count = osidb.flaws.count(
-            **_selection_filters(
-                changed_after=changed_after,
-                changed_before=changed_before,
-                component=component,
-            )
-        )
-        delta = _fetch_flaw_index(
-            osidb,
-            changed_after=changed_after,
-            changed_before=changed_before,
-            component=component,
-            updated_since=as_utc(stamp.fetched_at) - _SELECTION_DELTA_SLACK,
-        )
-        index = stamp.index
-        if any(
-            stamp.index.get(cve_id) != updated_dt
-            for cve_id, updated_dt in delta.items()
-        ):
-            index = {**stamp.index, **delta}
-        if count >= len(index):
-            if index is stamp.index:
-                # Nothing changed; the persisted stamp (and its watermark)
-                # stands.
-                return stamp.index, signature, None
-            return index, signature, SelectionStamp(index=index, fetched_at=fetched_at)
-        # OSIDB holds fewer flaws than the stamp: flaws left the selection
-        # (deletions are invisible to delta queries), so rebuild in full.
-
-    index = _scan_selection(
-        osidb,
-        changed_after=changed_after,
-        changed_before=changed_before,
-        component=component,
-    )
-    return index, signature, SelectionStamp(index=index, fetched_at=fetched_at)
 
 
 # -- Endpoint handler ----------------------------------------------------------
@@ -1124,21 +978,22 @@ def _fetch_with_cache(
 ) -> BotKPIResult:
     """Refresh up to ``limit`` stale flaws, then score the entire selection.
 
-    Every request resolves the selection (see :func:`resolve_selection`),
-    refreshes up to ``limit`` stale flaws from OSIDB, and scores the whole
-    selection from whatever is cached -- returning real, best-effort
-    aggregates every time plus a progress indicator. The client retries the
-    same request until ``progress.complete`` is true; no cross-request run
-    state is needed.
+    Every request scans the flaw index under the caller's own OSIDB session,
+    refreshes up to ``limit`` stale flaws, and scores the whole selection from
+    whatever is cached -- returning real, best-effort aggregates every time
+    plus a progress indicator. The client retries the same request until
+    ``progress.complete`` is true; no cross-request run state is kept. Running
+    the index query under the caller's session on every request is also what
+    scopes the served CVEs (and their cached detail) to that caller's OSIDB
+    visibility: a shared, stamped selection index could not guarantee that.
 
-    A flaw that vanished between the index query and the fetch (e.g.
-    deleted) is tombstoned as a non-bot-processed skip marker at its indexed
-    watermark so it is not re-fetched on every request.
+    A flaw that vanished between the index query and the fetch (e.g. deleted)
+    is tombstoned as a non-bot-processed skip marker at its indexed watermark
+    so it is not re-fetched on every request.
     """
     cached = _read_cache()
-    index, signature, new_stamp = resolve_selection(
+    index = _scan_selection(
         osidb,
-        cached,
         changed_after=changed_after,
         changed_before=changed_before,
         component=component,
@@ -1166,24 +1021,12 @@ def _fetch_with_cache(
                 components=[],
             )
 
-    if fetched or new_stamp is not None:
+    if fetched:
         with _cache_handler() as handler:
             latest = handler.read()
             existing = latest.flaws if latest is not None else cached_flaws
-            if latest is not None:
-                selections = dict(latest.selections)
-            elif cached is not None:
-                selections = dict(cached.selections)
-            else:
-                selections = {}
-            if new_stamp is not None:
-                # The resolution changed the index; persist the stamp so
-                # retries and later requests reuse it.
-                selections[signature] = new_stamp
-                evict_old_stamps(selections)
             entry = BotKPICacheEntry(
                 flaws=_merge_fetched(existing, fetched, cached_flaws),
-                selections=selections,
             )
             handler.write(entry)
     else:

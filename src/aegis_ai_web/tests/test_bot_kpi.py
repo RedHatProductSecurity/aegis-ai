@@ -994,15 +994,6 @@ class TestFlawIndexQuery:
         assert kwargs["updated_dt_gte"] == after
         assert kwargs["updated_dt_lte"] == before
 
-    def test_updated_since_wins_over_earlier_changed_after(self):
-        # ``updated_since`` turns the query into a stamp-validation delta;
-        # when both lower bounds apply, the later one wins.
-        kwargs = self._captured_kwargs(
-            changed_after=datetime(2025, 6, 1, tzinfo=UTC),
-            updated_since=datetime(2025, 7, 1, tzinfo=UTC),
-        )
-        assert kwargs["updated_dt_gte"] == datetime(2025, 7, 1, tzinfo=UTC)
-
     def test_pushes_component_as_components_filter(self):
         kwargs = self._captured_kwargs(component="kernel")
         assert kwargs["created_dt_gte"] == OSIDB_BOT_BIRTHDAY

@@ -971,17 +971,17 @@ paths:
       description: Retrieve KPI metrics for flaws auto-processed by the osidb-bot.
         Compares bot suggestions against current flaw values to measure how often
         analysts keep, modify, or skip bot suggestions. Only flaws in DONE workflow
-        state are included. Each request refreshes up to `limit` stale flaws from
-        OSIDB, then scores the entire selection from cached data -- real, best-effort
-        aggregates are returned every time. When the cache is incomplete, `progress.complete`
-        is false and the client should retry the same request with backoff; each retry
-        advances the cache until all selected flaws are fresh, at which point the
-        aggregates are final. A request over an incomplete cached selection reuses
-        the cached selection index without further index queries; a complete one revalidates
-        the index with a cheap delta query (one full OSIDB index scan, about 150 seconds
-        for 72k flaws, is only paid when no valid index is cached). With `detail=true`,
-        the response carries the whole selection's entries -- filter by component
-        or date to bound response sizes on very large selections.
+        state are included. Each request scans the flaw index under the caller's own
+        OSIDB session, refreshes up to `limit` stale flaws, then scores the entire
+        selection from cached data -- real, best-effort aggregates are returned every
+        time. When the cache is incomplete, `progress.complete` is false and the client
+        should retry the same request with backoff; each retry advances the cache
+        until all selected flaws are fresh, at which point the aggregates are final.
+        Every request pays one full OSIDB index scan (about 150 seconds for 72k flaws);
+        serving the selection from the caller's own session is what scopes the response
+        to that caller's OSIDB visibility. With `detail=true`, the response carries
+        the whole selection's entries -- filter by component or date to bound response
+        sizes on very large selections.
       operationId: osidb_bot_kpi_api_v1_analysis_kpi_osidb_bot_get
       parameters:
       - description: Only include flaws updated after this ISO 8601 datetime (e.g.
