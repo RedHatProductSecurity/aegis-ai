@@ -799,7 +799,7 @@ spec:
                 - name: AEGIS_LLM_HOST
                   value: "https://generativelanguage.googleapis.com"
                 - name: AEGIS_LLM_MODEL
-                  value: "gemini-3.8-flash"
+                  value: "gemini-3.6-flash"
                 - name: AEGIS_LLM_MAX_JOBS
                   value: "8"
                 # only a few evaluation cases timed out occasionally with the default 200s timeout
