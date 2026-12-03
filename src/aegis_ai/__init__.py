@@ -13,12 +13,22 @@ from typing import Any, TypedDict, TypeIs
 from urllib.parse import urlparse
 
 import httpx2
-from _pytest._io import TerminalWriter
-from _pytest.logging import ColoredLevelFormatter
 from dotenv import load_dotenv
 from platformdirs import user_config_dir
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings
+
+# pytest is a dev-only dependency (see [dependency-groups] in pyproject.toml),
+# so runtime installs (`pip install aegis-ai`) do not have it. Reuse its
+# colored level formatter when available; fall back to a plain formatter
+# with the same layout otherwise.
+try:
+    from _pytest._io import TerminalWriter
+    from _pytest.logging import ColoredLevelFormatter
+
+    _PYTEST_FORMATTER_AVAILABLE = True
+except ImportError:
+    _PYTEST_FORMATTER_AVAILABLE = False
 
 # google-genai uses typing._UnionGenericAlias (deprecated in 3.14, removal 3.17); filter before any google.genai import
 warnings.filterwarnings(
@@ -484,17 +494,21 @@ def config_logging(level="INFO"):
                 logger.addHandler(file_handler)
 
         for handler in logger.handlers:
-            # enable colors if connected to a TTY
-            tw = TerminalWriter(sys.stderr)
-            is_file = isinstance(handler, logging.FileHandler)
-            tw.hasmarkup = not is_file and sys.stderr.isatty()
-
             # use the same format as pytest uses by default
             log_format = (
                 "%(asctime)s [%(levelname)s] %(message)s (%(filename)s:%(lineno)s)"
             )
             date_format = "%Y-%m-%d %H:%M:%S"
-            formatter = ColoredLevelFormatter(tw, log_format, date_format)
+            if _PYTEST_FORMATTER_AVAILABLE:
+                # enable colors if connected to a TTY
+                tw = TerminalWriter(sys.stderr)
+                is_file = isinstance(handler, logging.FileHandler)
+                tw.hasmarkup = not is_file and sys.stderr.isatty()
+                formatter = ColoredLevelFormatter(tw, log_format, date_format)
+            else:
+                # pytest unavailable (runtime-only install): same layout,
+                # just without the colored level names
+                formatter = logging.Formatter(log_format, date_format)
             handler.setFormatter(formatter)
 
             # Avoid using basename only in log messages (especially __init__.py is ambiguous)
