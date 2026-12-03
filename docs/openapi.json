@@ -210,7 +210,7 @@
                 "type": "null"
               }
             ],
-            "description": "Sorted unique affected components in the selected bot flaws, only with detail=true",
+            "description": "Sorted unique affected components in the selected bot flaws, only with detail=true. Best-effort until progress.complete is true: components from flaws not yet refreshed are missing, and stale flaws contribute their cached components.",
             "title": "Available Components"
           },
           "entries": {
@@ -225,7 +225,7 @@
                 "type": "null"
               }
             ],
-            "description": "Compact suggestion/skip records for the selected flaws, only with detail=true. The response carries the whole selection's entries, so very large selections produce proportionally large responses -- filter by component or date to bound them.",
+            "description": "Compact suggestion/skip records for the selected flaws, only with detail=true. Best-effort until progress.complete is true: records for flaws not yet refreshed are missing, and stale flaws appear with their cached records. Once complete, the response carries the whole selection's entries, so very large selections produce proportionally large responses -- filter by component or date to bound them.",
             "title": "Entries"
           },
           "features": {
@@ -1419,7 +1419,7 @@
     },
     "/api/v1/analysis/kpi/osidb-bot": {
       "get": {
-        "description": "Retrieve KPI metrics for flaws auto-processed by the osidb-bot. Compares bot suggestions against current flaw values to measure how often analysts keep, modify, or skip bot suggestions. Only flaws in DONE workflow state are included. Each request scans the flaw index under the caller's own OSIDB session, refreshes up to `limit` stale flaws, then scores the selection's cached flaws -- real, best-effort aggregates are returned every time. When the cache is incomplete, `progress.complete` is false and the client should retry the same request with backoff; each retry advances the cache until all selected flaws are fresh, at which point the aggregates are final. Until then, partial totals can undercount flaws not yet refreshed and overcount stale cached ones. Every request pays one full OSIDB index scan (about 150 seconds for 72k flaws); serving the selection from the caller's own session is what scopes the response to that caller's OSIDB visibility. With `detail=true`, the response carries the whole selection's entries -- filter by component or date to bound response sizes on very large selections.",
+        "description": "Retrieve KPI metrics for flaws auto-processed by the osidb-bot. Compares bot suggestions against current flaw values to measure how often analysts keep, modify, or skip bot suggestions. Only flaws in DONE workflow state are included. Each request scans the flaw index under the caller's own OSIDB session, refreshes up to `limit` stale flaws, then scores the selection's cached flaws -- real, best-effort aggregates are returned every time. When the cache is incomplete, `progress.complete` is false and the client should retry the same request with backoff; each retry advances the cache until all selected flaws are fresh, at which point the aggregates are final. Until then, partial totals can undercount flaws not yet refreshed and overcount stale cached ones. Every request pays one full OSIDB index scan (about 150 seconds for 72k flaws); serving the selection from the caller's own session is what scopes the response to that caller's OSIDB visibility. With `detail=true`, the response carries the whole selection's entries once complete -- filter by component or date to bound response sizes on very large selections.",
         "operationId": "osidb_bot_kpi_api_v1_analysis_kpi_osidb_bot_get",
         "parameters": [
           {

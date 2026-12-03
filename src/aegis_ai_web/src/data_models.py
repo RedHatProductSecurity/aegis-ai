@@ -488,16 +488,21 @@ class BotKPIResponse(BaseModel):
         default=None,
         description=(
             "Compact suggestion/skip records for the selected flaws, only "
-            "with detail=true. The response carries the whole selection's "
-            "entries, so very large selections produce proportionally large "
-            "responses -- filter by component or date to bound them."
+            "with detail=true. Best-effort until progress.complete is "
+            "true: records for flaws not yet refreshed are missing, and "
+            "stale flaws appear with their cached records. Once complete, "
+            "the response carries the whole selection's entries, so very "
+            "large selections produce proportionally large responses -- "
+            "filter by component or date to bound them."
         ),
     )
     available_components: list[str] | None = Field(
         default=None,
         description=(
-            "Sorted unique affected components in the selected bot flaws, only "
-            "with detail=true"
+            "Sorted unique affected components in the selected bot flaws, "
+            "only with detail=true. Best-effort until progress.complete "
+            "is true: components from flaws not yet refreshed are "
+            "missing, and stale flaws contribute their cached components."
         ),
     )
     progress: BotKPIProgress | None = Field(

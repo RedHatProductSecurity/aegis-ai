@@ -849,8 +849,9 @@ async def cve_kpi(
         "for 72k flaws); serving the selection from the caller's own "
         "session is what scopes the response to that caller's OSIDB "
         "visibility. With `detail=true`, the response carries "
-        "the whole selection's entries -- filter by component or date to "
-        "bound response sizes on very large selections."
+        "the whole selection's entries once complete -- filter by "
+        "component or date to bound response sizes on very large "
+        "selections."
     ),
     response_model=BotKPIResponse,
     response_model_exclude_unset=True,
