@@ -1,0 +1,15 @@
+{
+    "url": "{anitya}/api/v2/projects/?name=rabbitmq&page=1&items_per_page=100",
+    "body": {
+        "items": [
+            {
+                "name": "rabbitmq",
+                "id": 5585,
+                "backend": "GitHub",
+                "homepage": "https://www.rabbitmq.com",
+                "ecosystem": "https://www.rabbitmq.com"
+            }
+        ],
+        "total_items": 1
+    }
+}

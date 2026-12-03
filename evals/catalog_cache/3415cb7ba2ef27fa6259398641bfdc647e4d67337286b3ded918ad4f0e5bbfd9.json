@@ -1,0 +1,35 @@
+{
+    "url": "{anitya}/api/project/5585",
+    "body": {
+        "packages": [
+            {
+                "distro": "Fedora",
+                "package_name": "rabbitmq-server"
+            },
+            {
+                "distro": "Buildroot",
+                "package_name": "rabbitmq-server"
+            },
+            {
+                "distro": "Alpine",
+                "package_name": "rabbitmq-server"
+            },
+            {
+                "distro": "CPE NVD NIST",
+                "package_name": "cpe:2.3:a:pivotal_software:rabbitmq"
+            },
+            {
+                "distro": "CPE NVD NIST",
+                "package_name": "cpe:2.3:a:broadcom:rabbitmq_server"
+            },
+            {
+                "distro": "CPE NVD NIST",
+                "package_name": "cpe:2.3:a:vmware:rabbitmq"
+            },
+            {
+                "distro": "Mageia",
+                "package_name": "rabbitmq-server"
+            }
+        ]
+    }
+}
