@@ -981,7 +981,10 @@ def _fetch_with_cache(
     Every request scans the flaw index under the caller's own OSIDB session,
     refreshes up to ``limit`` stale flaws, and scores the whole selection from
     whatever is cached -- returning real, best-effort aggregates every time
-    plus a progress indicator. The client retries the same request until
+    plus a progress indicator. Until ``progress.complete`` is true those
+    aggregates are approximate in both directions: flaws not yet refreshed
+    are missing, while stale cached flaws are still scored from data a
+    refresh may change or drop. The client retries the same request until
     ``progress.complete`` is true; no cross-request run state is kept. Running
     the index query under the caller's session on every request is also what
     scopes the served CVEs (and their cached detail) to that caller's OSIDB
@@ -990,6 +993,14 @@ def _fetch_with_cache(
     A flaw that vanished between the index query and the fetch (e.g. deleted)
     is tombstoned as a non-bot-processed skip marker at its indexed watermark
     so it is not re-fetched on every request.
+
+    A request that refreshed flaws rewrites the whole cache file under its
+    exclusive lock: one read-modify-write of every cached flaw. That
+    O(cache) rewrite per refreshing request is an accepted trade-off -- it
+    keeps the cache a single atomically-written document with no
+    incremental-persistence format to maintain, and only refreshing
+    requests pay it; a complete selection over an unchanged cache writes
+    nothing.
     """
     cached = _read_cache()
     index = _scan_selection(
@@ -1101,10 +1112,12 @@ def get_osidb_bot_kpi(
     """Fetch bot-processed flaws from OSIDB and compute KPI metrics.
 
     Each request refreshes up to ``limit`` stale flaws and returns the
-    best-effort aggregate over the entire selection. When
+    best-effort aggregate over the selection's cached flaws. When
     ``progress.complete`` is false, the client should retry the same
     request; each retry advances the cache until all selected flaws are
-    fresh, at which point the aggregates are final.
+    fresh, at which point the aggregates are final. Until then the partial
+    totals can undercount flaws not yet refreshed and overcount stale
+    cached ones.
     """
 
     def fetch() -> BotKPIResponse:

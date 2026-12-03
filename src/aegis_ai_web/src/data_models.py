@@ -455,11 +455,13 @@ class BotKPIProgress(BaseModel):
 class BotKPIResponse(BaseModel):
     """Response model for osidb-bot KPI metrics endpoint.
 
-    Every response carries the best-effort aggregate over the entire
-    selection. When the cache is incomplete (not all selected flaws have
+    Every response carries the best-effort aggregate over the selection's
+    cached flaws. When the cache is incomplete (not all selected flaws have
     been refreshed from OSIDB yet), ``progress.complete`` is false and the
     client should retry the same request; each retry refreshes up to
-    ``limit`` more stale flaws.
+    ``limit`` more stale flaws. Until then the totals are approximate in
+    both directions: flaws not yet refreshed are missing, while stale
+    cached flaws are still scored from data a refresh may change or drop.
     """
 
     total_flaws_processed: int = Field(
@@ -469,15 +471,17 @@ class BotKPIResponse(BaseModel):
             "Number of bot-processed flaws that contributed to the result: those "
             "with at least one suggestion whose timestamp falls in the selected "
             "time range, or all bot-processed flaws when no range is given. "
-            "Best-effort (an undercount) until progress.complete is true."
+            "Best-effort until progress.complete is true: it can undercount "
+            "flaws not yet refreshed, and overcount stale flaws still scored "
+            "from outdated cached data."
         ),
     )
     features: dict[str, BotFeatureKPI] = Field(
         ...,
         description=(
-            "Per-feature KPI metrics keyed by field name. Best-effort over "
-            "the refreshed portion of the selection until progress.complete "
-            "is true."
+            "Per-feature KPI metrics keyed by field name. Best-effort until "
+            "progress.complete is true: partial values can undercount flaws "
+            "not yet refreshed and overcount stale cached ones."
         ),
     )
     entries: list[BotKPIEntry] | None = Field(

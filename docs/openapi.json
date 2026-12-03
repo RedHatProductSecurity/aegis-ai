@@ -196,7 +196,7 @@
         "type": "object"
       },
       "BotKPIResponse": {
-        "description": "Response model for osidb-bot KPI metrics endpoint.\n\nEvery response carries the best-effort aggregate over the entire\nselection. When the cache is incomplete (not all selected flaws have\nbeen refreshed from OSIDB yet), ``progress.complete`` is false and the\nclient should retry the same request; each retry refreshes up to\n``limit`` more stale flaws.",
+        "description": "Response model for osidb-bot KPI metrics endpoint.\n\nEvery response carries the best-effort aggregate over the selection's\ncached flaws. When the cache is incomplete (not all selected flaws have\nbeen refreshed from OSIDB yet), ``progress.complete`` is false and the\nclient should retry the same request; each retry refreshes up to\n``limit`` more stale flaws. Until then the totals are approximate in\nboth directions: flaws not yet refreshed are missing, while stale\ncached flaws are still scored from data a refresh may change or drop.",
         "properties": {
           "available_components": {
             "anyOf": [
@@ -232,7 +232,7 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/BotFeatureKPI"
             },
-            "description": "Per-feature KPI metrics keyed by field name. Best-effort over the refreshed portion of the selection until progress.complete is true.",
+            "description": "Per-feature KPI metrics keyed by field name. Best-effort until progress.complete is true: partial values can undercount flaws not yet refreshed and overcount stale cached ones.",
             "title": "Features",
             "type": "object"
           },
@@ -248,7 +248,7 @@
             "description": "Cache refresh progress. complete=true means the cache holds every selected flaw at its selection's indexed watermarks; until then, retry the same request."
           },
           "total_flaws_processed": {
-            "description": "Number of bot-processed flaws that contributed to the result: those with at least one suggestion whose timestamp falls in the selected time range, or all bot-processed flaws when no range is given. Best-effort (an undercount) until progress.complete is true.",
+            "description": "Number of bot-processed flaws that contributed to the result: those with at least one suggestion whose timestamp falls in the selected time range, or all bot-processed flaws when no range is given. Best-effort until progress.complete is true: it can undercount flaws not yet refreshed, and overcount stale flaws still scored from outdated cached data.",
             "minimum": 0.0,
             "title": "Total Flaws Processed",
             "type": "integer"
@@ -1419,7 +1419,7 @@
     },
     "/api/v1/analysis/kpi/osidb-bot": {
       "get": {
-        "description": "Retrieve KPI metrics for flaws auto-processed by the osidb-bot. Compares bot suggestions against current flaw values to measure how often analysts keep, modify, or skip bot suggestions. Only flaws in DONE workflow state are included. Each request scans the flaw index under the caller's own OSIDB session, refreshes up to `limit` stale flaws, then scores the entire selection from cached data -- real, best-effort aggregates are returned every time. When the cache is incomplete, `progress.complete` is false and the client should retry the same request with backoff; each retry advances the cache until all selected flaws are fresh, at which point the aggregates are final. Every request pays one full OSIDB index scan (about 150 seconds for 72k flaws); serving the selection from the caller's own session is what scopes the response to that caller's OSIDB visibility. With `detail=true`, the response carries the whole selection's entries -- filter by component or date to bound response sizes on very large selections.",
+        "description": "Retrieve KPI metrics for flaws auto-processed by the osidb-bot. Compares bot suggestions against current flaw values to measure how often analysts keep, modify, or skip bot suggestions. Only flaws in DONE workflow state are included. Each request scans the flaw index under the caller's own OSIDB session, refreshes up to `limit` stale flaws, then scores the selection's cached flaws -- real, best-effort aggregates are returned every time. When the cache is incomplete, `progress.complete` is false and the client should retry the same request with backoff; each retry advances the cache until all selected flaws are fresh, at which point the aggregates are final. Until then, partial totals can undercount flaws not yet refreshed and overcount stale cached ones. Every request pays one full OSIDB index scan (about 150 seconds for 72k flaws); serving the selection from the caller's own session is what scopes the response to that caller's OSIDB visibility. With `detail=true`, the response carries the whole selection's entries -- filter by component or date to bound response sizes on very large selections.",
         "operationId": "osidb_bot_kpi_api_v1_analysis_kpi_osidb_bot_get",
         "parameters": [
           {
