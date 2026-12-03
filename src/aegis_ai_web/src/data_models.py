@@ -430,8 +430,36 @@ class BotKPIEntry(BaseModel):
     confidence: float | None
 
 
+class BotKPIProgress(BaseModel):
+    """osidb-bot KPI cache refresh progress."""
+
+    selected_flaws: int = Field(
+        ...,
+        ge=0,
+        description="Flaws matching the request's selection filters.",
+    )
+    refreshed_flaws: int = Field(
+        ...,
+        ge=0,
+        description=(
+            "Of the selected flaws, those already refreshed in the KPI cache "
+            "at the time of this response."
+        ),
+    )
+    complete: bool = Field(
+        ...,
+        description="True when every selected flaw is refreshed in the cache.",
+    )
+
+
 class BotKPIResponse(BaseModel):
-    """Response model for osidb-bot KPI metrics endpoint."""
+    """Response model for osidb-bot KPI metrics endpoint.
+
+    Every response carries the best-effort aggregate over the entire selection.
+    When the cache is incomplete (not all selected flaws have been refreshed
+    from OSIDB yet), ``progress.complete`` is false and the client should retry
+    the same request; each retry refreshes up to ``limit`` more stale flaws.
+    """
 
     total_flaws_processed: int = Field(
         ...,
@@ -443,15 +471,29 @@ class BotKPIResponse(BaseModel):
         ),
     )
     features: dict[str, BotFeatureKPI] = Field(
-        ..., description="Per-feature KPI metrics keyed by field name"
+        ...,
+        description="Per-feature KPI metrics keyed by field name.",
     )
     entries: list[BotKPIEntry] | None = Field(
         default=None,
-        description="Compact suggestion/skip records, only with detail=true",
+        description=(
+            "Compact suggestion/skip records for the selected flaws, "
+            "only with detail=true"
+        ),
     )
     available_components: list[str] | None = Field(
         default=None,
-        description="Sorted unique affected components in the selected bot flaws, only with detail=true",
+        description=(
+            "Sorted unique affected components in the selected bot flaws, "
+            "only with detail=true"
+        ),
+    )
+    progress: BotKPIProgress | None = Field(
+        default=None,
+        description=(
+            "Cache refresh progress. complete=true means the cache holds every "
+            "selected flaw at its current OSIDB watermark."
+        ),
     )
 
 

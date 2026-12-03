@@ -35,7 +35,7 @@ class _FakeCacheHandler:
 _PATCH_READ = patch("aegis_ai_web.src.endpoints.bot_kpi._read_cache", return_value=None)
 _PATCH_HANDLER = patch(
     "aegis_ai_web.src.endpoints.bot_kpi._cache_handler",
-    side_effect=lambda: _FakeCacheHandler(),
+    side_effect=lambda *_, **__: _FakeCacheHandler(),
 )
 
 
@@ -116,6 +116,7 @@ def _make_session(*flaws):
 
     session = MagicMock()
     session.flaws.retrieve_list_iterator.side_effect = _list_iterator
+    session.flaws.count.side_effect = lambda **kwargs: len(flaws)
     return session
 
 
@@ -139,6 +140,15 @@ def _make_filtering_session(*flaws):
 
     by_cve = {flaw["cve_id"]: flaw for flaw in flaws}
 
+    def _matches(flaw, component, gte, lte):
+        if component is not None and component not in flaw.get("_components", []):
+            return False
+        updated = _aware(datetime.fromisoformat(flaw["updated_dt"]))
+        return not (
+            (gte is not None and updated < _aware(gte))
+            or (lte is not None and updated > _aware(lte))
+        )
+
     def _list_iterator(**kwargs):
         requested = kwargs.get("cve_id")
         if requested is not None:
@@ -154,12 +164,7 @@ def _make_filtering_session(*flaws):
         lte = kwargs.get("updated_dt_lte")
         stubs = []
         for flaw in flaws:
-            if component is not None and component not in flaw.get("_components", []):
-                continue
-            updated = _aware(datetime.fromisoformat(flaw["updated_dt"]))
-            if gte is not None and updated < _aware(gte):
-                continue
-            if lte is not None and updated > _aware(lte):
+            if not _matches(flaw, component, gte, lte):
                 continue
             stub = MagicMock()
             stub.to_dict.return_value = {
@@ -169,8 +174,21 @@ def _make_filtering_session(*flaws):
             stubs.append(stub)
         return iter(stubs)
 
+    def _count(**kwargs):
+        return sum(
+            1
+            for flaw in flaws
+            if _matches(
+                flaw,
+                kwargs.get("components"),
+                kwargs.get("updated_dt_gte"),
+                kwargs.get("updated_dt_lte"),
+            )
+        )
+
     session = MagicMock()
     session.flaws.retrieve_list_iterator.side_effect = _list_iterator
+    session.flaws.count.side_effect = _count
     return session
 
 
@@ -442,3 +460,10 @@ class TestOsidbBotKpiEndpoint:
         assert data["features"]["impact"]["kept"] == 1
         assert data["features"]["impact"]["modified"] == 1
         assert data["features"]["impact"]["acceptance_rate"] == 50.0
+
+    def test_limit_out_of_range_returns_422(self):
+        """limit is constrained to 1..1000 at the API layer: out-of-range
+        values are rejected before the handler runs."""
+        for limit in ("0", "-1", "1001", "99999"):
+            response = client.get(f"/api/v1/analysis/kpi/osidb-bot?limit={limit}")
+            assert response.status_code == 422
