@@ -29,6 +29,30 @@ def _normalize_list_params(params: dict[str, Any]) -> dict[str, Any]:
     return normalized
 
 
+class OSIDBUnexpectedStatus(OSError):
+    """OSIDB answered the flaws list query with an unexpected HTTP status.
+
+    Subclasses OSError so the web layer's ``guarded_osidb_call`` maps it to
+    a retryable 503: the generated ``sync()`` returns ``None`` for every
+    non-200 status, which a caller cannot tell apart from "no results" --
+    a 5xx mid-iteration would silently truncate the flaw list and, through
+    the KPI cache's tombstones, persist the loss.
+    """
+
+
+def _checked_flaws_list(client: AuthenticatedClient, params: dict[str, Any]):
+    """One flaws-list page, raising unless OSIDB answered HTTP 200."""
+    response = osidb_api.osidb_api_v2_flaws_list.sync_detailed(
+        client=client,
+        **params,
+    )
+    if response.status_code != 200 or response.parsed is None:
+        raise OSIDBUnexpectedStatus(
+            f"OSIDB flaws list answered HTTP {response.status_code}"
+        )
+    return response.parsed
+
+
 class _BearerFlawOperations:
     def __init__(self, base_url: str, token: str) -> None:
         self._client = AuthenticatedClient(
@@ -36,14 +60,17 @@ class _BearerFlawOperations:
             headers={"Authorization": f"Bearer {token}"},
         )
 
+    def count(self, **params: Any) -> int:
+        """Count flaws matching the filters with one cheap limit-1 query."""
+        normalized = _normalize_list_params(params)
+        normalized["limit"] = 1
+        return _checked_flaws_list(self._client, normalized).count
+
     def retrieve_list_iterator(self, **params: Any):
         normalized = _normalize_list_params(params)
         while True:
-            response = osidb_api.osidb_api_v2_flaws_list.sync(
-                client=self._client,
-                **normalized,
-            )
-            if response is None or not response.results:
+            response = _checked_flaws_list(self._client, normalized)
+            if not response.results:
                 return
             yield from response.results
             if isinstance(response.next_, Unset) or not response.next_:

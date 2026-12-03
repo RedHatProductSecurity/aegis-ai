@@ -835,9 +835,23 @@ async def cve_kpi(
         "Retrieve KPI metrics for flaws auto-processed by the osidb-bot. "
         "Compares bot suggestions against current flaw values to measure "
         "how often analysts keep, modify, or skip bot suggestions. "
-        "Only flaws in DONE workflow state are included. "
-        "Results are cached and incrementally updated on subsequent requests; "
-        "a flaw is automatically re-scored whenever it changes in OSIDB."
+        "Only flaws in DONE workflow state are included. Each request "
+        "scans the flaw index under the caller's own OSIDB session, "
+        "refreshes up to `limit` stale flaws, then scores the selection's "
+        "cached flaws -- real, best-effort aggregates are returned every "
+        "time. When the cache is incomplete, `progress.complete` is false "
+        "and the client should retry the same request with backoff; each "
+        "retry advances the cache until all selected flaws are fresh, at "
+        "which point the aggregates are final. Until then, partial totals "
+        "can undercount flaws not yet refreshed and overcount stale "
+        "cached ones. "
+        "Every request pays one full OSIDB index scan (about 150 seconds "
+        "for 72k flaws); serving the selection from the caller's own "
+        "session is what scopes the response to that caller's OSIDB "
+        "visibility. With `detail=true`, the response carries "
+        "the whole selection's entries once complete -- filter by "
+        "component or date to bound response sizes on very large "
+        "selections."
     ),
     response_model=BotKPIResponse,
     response_model_exclude_unset=True,
@@ -859,6 +873,11 @@ async def cve_kpi(
                                 "avg_confidence": 0.82,
                                 "avg_suggestion_deviation": 0.35,
                             },
+                        },
+                        "progress": {
+                            "selected_flaws": 142,
+                            "refreshed_flaws": 142,
+                            "complete": True,
                         },
                     },
                 }
@@ -903,6 +922,12 @@ async def osidb_bot_kpi(
         default=None,
         description="Allowed Aegis versions/builds; repeat for multiple versions, empty string for unknown.",
     ),
+    limit: int = Query(
+        default=400,
+        ge=1,
+        le=1000,
+        description="Maximum number of stale flaws refreshed from OSIDB per request.",
+    ),
 ) -> BotKPIResponse:
     """Get KPI metrics for flaws auto-processed by the osidb-bot."""
     if changed_after and changed_before and utc(changed_after) > utc(changed_before):
@@ -922,6 +947,7 @@ async def osidb_bot_kpi(
         detail=detail,
         record_filters=record_filters,
         osidb_token=osidb_token,
+        limit=limit,
     )
 
 
