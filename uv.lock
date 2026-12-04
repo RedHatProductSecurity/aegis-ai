@@ -150,7 +150,7 @@ requires-dist = [
     { name = "pandas", marker = "extra == 'ml-deps'", specifier = ">=1.5.0" },
     { name = "platformdirs", specifier = ">=4.3.8" },
     { name = "pydantic", specifier = ">=2.12.4" },
-    { name = "pydantic-ai-slim", extras = ["anthropic", "duckduckgo", "google", "mcp", "openai", "tavily"], specifier = ">=1.20.0" },
+    { name = "pydantic-ai-slim", extras = ["anthropic", "duckduckgo", "google", "mcp", "openai", "tavily"], specifier = ">=2.68.0" },
     { name = "pydantic-evals", specifier = ">=1.20.0" },
     { name = "pygithub", specifier = ">=2.7.0" },
     { name = "pytimeparse2", specifier = ">=1.7.1" },
