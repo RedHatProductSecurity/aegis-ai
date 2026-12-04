@@ -94,10 +94,6 @@ DEFAULT_CVE_IDS = [
 ]
 
 KNOWN_FAILURES: dict[str, dict] = {
-    "CVE-2026-68515": {
-        "known_to_fail_evaluators": ["ManifestRangesEvaluator"],
-        "reason": "returns last_affected instead of fixed for 3.3.x and 3.4.x ranges",
-    },
     "CVE-2026-119566": {
         "known_to_fail_evaluators": ["ManifestComponentEvaluator"],
         "reason": "wrong-project github.com/prometheus/prometheus parent module returned alongside patches child",
