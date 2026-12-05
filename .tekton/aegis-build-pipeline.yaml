@@ -320,7 +320,7 @@ spec:
       stepTemplate: {volumeMounts: [{name: workdir, mountPath: /var/workdir}]}
       steps:
       - name: use-trusted-artifact
-        image: quay.io/konflux-ci/build-trusted-artifacts:latest@sha256:97b7ae2335d5d6de63b622fc3b00d543d7606506294bd0f76a0cbf37ec37380d
+        image: quay.io/konflux-ci/build-trusted-artifacts:latest@sha256:0485a8b325f81be0f4d0403d44d0d8a8c38f6adb375d441e5280922892387945
         args: [use, $(params.SOURCE_ARTIFACT)=/var/workdir/source]
       - name: git-tags-to-image-labels
         image: registry.fedoraproject.org/fedora-toolbox:latest@sha256:18a1f5891de57954681789cac7049227567ddc9a60d4bd1025a9566016790ca4
