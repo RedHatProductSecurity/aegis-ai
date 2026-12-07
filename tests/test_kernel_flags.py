@@ -171,6 +171,71 @@ async def _canned_exec_feature_with_flags(feature, flaw_data):
 
 
 @pytest.mark.asyncio
+class TestSuggestImpactReviewNeededLabel:
+    """Test that suggest_impact() adds label:review-needed only when impact is accepted."""
+
+    @patch("aegis_ai.osidb_bot.suggest.exec_feature", new_callable=AsyncMock)
+    async def test_review_needed_when_important_with_low_metric(self, mock_exec):
+        """label:review-needed added when impact=IMPORTANT is accepted and a metric is low."""
+
+        async def _important_low_quality(feature, flaw_data):
+            name = feature.__class__.__name__
+            if name == "SuggestImpact":
+                return SimpleNamespace(
+                    impact="IMPORTANT",
+                    cvss3_score="7.0",
+                    cvss3_vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+                    explanation="test",
+                    data_quality=0.75,
+                    confidence=0.9,
+                    tools_used=[],
+                )
+            return await _canned_exec_feature_with_flags(feature, flaw_data)
+
+        mock_exec.side_effect = _important_low_quality
+
+        flaw_data = _minimal_flaw_data()
+        flaw_data["impact"] = ""
+        from aegis_ai.osidb_bot.suggest import suggest_impact
+
+        ts = datetime(2025, 6, 1, 12, 0, 0, tzinfo=UTC)
+        changed = await suggest_impact(MagicMock(), flaw_data, ts)
+
+        assert "impact" in changed
+        assert "label:review-needed" in changed
+
+    @patch("aegis_ai.osidb_bot.suggest.exec_feature", new_callable=AsyncMock)
+    async def test_no_review_needed_when_impact_discarded(self, mock_exec):
+        """label:review-needed must NOT be added when the impact suggestion is discarded."""
+
+        async def _important_very_low_quality(feature, flaw_data):
+            name = feature.__class__.__name__
+            if name == "SuggestImpact":
+                return SimpleNamespace(
+                    impact="IMPORTANT",
+                    cvss3_score="7.0",
+                    cvss3_vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+                    explanation="test",
+                    data_quality=0.4,
+                    confidence=0.9,
+                    tools_used=[],
+                )
+            return await _canned_exec_feature_with_flags(feature, flaw_data)
+
+        mock_exec.side_effect = _important_very_low_quality
+
+        flaw_data = _minimal_flaw_data()
+        flaw_data["impact"] = "MODERATE"
+        from aegis_ai.osidb_bot.suggest import suggest_impact
+
+        ts = datetime(2025, 6, 1, 12, 0, 0, tzinfo=UTC)
+        changed = await suggest_impact(MagicMock(), flaw_data, ts)
+
+        assert "impact" not in changed
+        assert "label:review-needed" not in changed
+
+
+@pytest.mark.asyncio
 class TestSuggestImpactKpanicLabel:
     """Test that suggest_impact() adds label:kpanic to changed fields."""
 

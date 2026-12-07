@@ -305,7 +305,7 @@ async def suggest_impact(agent: Agent, flaw_data: FlawData, ts: datetime) -> set
     )
 
     # flag potential candidates for CRITICAL
-    if output.impact == "IMPORTANT":
+    if output.impact == "IMPORTANT" and "impact" in changed:
         for metric, thr_map in METRICS_THR.items():
             if getattr(output, metric) <= thr_map["info_thr"]:
                 changed.add("label:review-needed")
