@@ -14,11 +14,11 @@ from aegis_ai.osidb_bot.util import FlawData, log_memory, logger
 METRICS_THR = {
     "data_quality": {
         "info_thr": 0.8,
-        "skip_thr": 0.6,
+        "skip_thr": 0.4,
     },
     "confidence": {
         "info_thr": 0.8,
-        "skip_thr": 0.6,
+        "skip_thr": 0.4,
     },
 }
 
