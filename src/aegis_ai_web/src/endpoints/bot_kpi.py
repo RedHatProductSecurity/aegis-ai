@@ -644,23 +644,6 @@ class BotKPICacheEntry(BaseModel):
     def total_flaws_processed(self) -> int:
         return sum(1 for flaw in self.flaws.values() if flaw.bot_processed)
 
-    def selection_components(self, only_cve_ids: set[str] | None) -> list[str]:
-        """Sorted unique components across the selected bot-processed flaws.
-
-        ``None`` (used only in tests) spans every cached flaw; otherwise the
-        selection is iterated rather than the whole cache, so a
-        selection-scoped call costs O(selection) dict lookups instead of an
-        O(cache) scan.
-        Non-bot-processed skip markers contribute nothing.
-        """
-        cve_ids = self.flaws if only_cve_ids is None else only_cve_ids
-        components: set[str] = set()
-        for cve_id in cve_ids:
-            flaw = self.flaws.get(cve_id)
-            if flaw is not None and flaw.bot_processed:
-                components.update(flaw.components or [])
-        return sorted(components)
-
     def to_kpi_result(
         self,
         *,
@@ -681,6 +664,7 @@ class BotKPICacheEntry(BaseModel):
         """
         per_flaw: dict[str, dict[str, FeatureStats]] = {}
         entries: list[BotKPIEntry] = []
+        components: set[str] = set()
         # Iterate the selection, not the whole cache: the cache holds every
         # flaw ever fetched, so per-ID lookups keep a selection-scoped call
         # O(selection), not O(cache). Sorted so entries arrive in a stable
@@ -696,6 +680,7 @@ class BotKPICacheEntry(BaseModel):
         for cve_id, flaw in selected:
             if not flaw.bot_processed:
                 continue
+            components.update(flaw.components or [])
             fields = {
                 name: [
                     record
@@ -717,7 +702,7 @@ class BotKPICacheEntry(BaseModel):
         result = _resum(per_flaw)
         if detail:
             result.entries = entries
-            result.available_components = self.selection_components(only_cve_ids)
+            result.available_components = sorted(components)
         return result
 
 

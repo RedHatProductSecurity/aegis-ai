@@ -1090,9 +1090,9 @@ class TestSelectionScopedScoring:
         return BotKPICacheEntry(flaws=flaws)
 
     def test_scoring_reads_only_the_selection(self):
-        """to_kpi_result and selection_components reflect exactly the
-        selection's CVE IDs: the unselected flaws' records and components
-        stay out of the entries, aggregate, and components."""
+        """to_kpi_result reflects exactly the selection's CVE IDs: the
+        unselected flaws' records and components stay out of the entries,
+        aggregate, and components."""
         selection = {"CVE-2025-0001", "CVE-2025-0002", "CVE-2025-0003"}
         entry = self._entry_with_unselected_flaws(
             {
@@ -1111,7 +1111,6 @@ class TestSelectionScopedScoring:
         assert result.entries is not None
         assert {e.cve_id for e in result.entries} == selection
         assert result.available_components == ["grub2", "kernel"]
-        assert entry.selection_components(selection) == ["grub2", "kernel"]
 
     def test_entries_arrive_in_sorted_cve_order(self):
         """Entries arrive in CVE-sorted order regardless of the cache's
@@ -1176,4 +1175,6 @@ class TestSelectionScopedScoring:
         assert result.total_flaws_processed == 1
         assert result.entries is not None
         assert [e.cve_id for e in result.entries] == ["CVE-2025-0001"]
-        assert entry.selection_components(selection) == ["kernel"]
+        # The skip marker's "firefox" and the never-cached ID contribute no
+        # components either.
+        assert result.available_components == ["kernel"]
