@@ -794,45 +794,6 @@ def _seeded_rows(
     return out
 
 
-def _satisfying_ranges(golden: dict[str, Any]) -> list[dict[str, Any]]:
-    """Minimal produced ranges that satisfy soft golden bound tokens or bands."""
-    produced: list[dict[str, Any]] = []
-    for req in golden.get("ranges") or []:
-        if not isinstance(req, dict):
-            continue
-        range_blocks: list[dict[str, Any]] = []
-        bands = req.get("bands")
-        if isinstance(bands, list) and bands:
-            for raw_band in bands:
-                band = _normalize_band(raw_band)
-                if not band:
-                    continue
-                events = [{field: token} for field, token in band.items()]
-                range_blocks.append({"type": "ECOSYSTEM", "events": events})
-        else:
-            events: list[dict[str, str]] = []
-            for field in ("introduced", "last_affected", "fixed"):
-                for token in req.get(field) or []:
-                    text = str(token).strip()
-                    if text:
-                        events.append({field: text})
-            if events:
-                range_blocks.append({"type": "ECOSYSTEM", "events": events})
-        versions = [
-            text for token in req.get("versions") or [] if (text := str(token).strip())
-        ]
-        seed = req.get("source_component")
-        if not isinstance(seed, str) or not seed.strip():
-            continue
-        entry: dict[str, Any] = {"source_component": seed}
-        if range_blocks:
-            entry["ranges"] = range_blocks
-        if versions:
-            entry["versions"] = versions
-        produced.append(entry)
-    return produced
-
-
 def _score_golden(
     golden: dict[str, Any], rows: list[dict[str, Any]]
 ) -> tuple[float, str | None]:
