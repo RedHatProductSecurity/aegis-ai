@@ -94,10 +94,6 @@ DEFAULT_CVE_IDS = [
 ]
 
 KNOWN_FAILURES: dict[str, dict] = {
-    "CVE-2026-68515": {
-        "known_to_fail_evaluators": ["ManifestRangesEvaluator"],
-        "reason": "returns last_affected instead of fixed for 3.3.x and 3.4.x ranges",
-    },
     "CVE-2026-119566": {
         "known_to_fail_evaluators": ["ManifestComponentEvaluator"],
         "reason": "wrong-project github.com/prometheus/prometheus parent module returned alongside patches child",
@@ -323,24 +319,49 @@ def _produced_intervals(entry: dict[str, Any]) -> list[dict[str, str]]:
     return intervals
 
 
-def _band_matches(wanted: dict[str, str], have: dict[str, str]) -> bool:
-    """True when produced interval covers every non-blank golden band field."""
+def _band_matches(wanted: dict[str, Any], have: dict[str, str]) -> bool:
+    """True when produced interval covers every non-blank golden band field.
+
+    ``any_of`` alternatives add an endpoint choice: every direct band field
+    must match and at least one alternative must match the same interval.
+    """
     for field in ("introduced", "fixed", "last_affected"):
         token = wanted.get(field)
         if token and have.get(field) != token:
             return False
+    alternatives = wanted.get("any_of") or ()
+    if alternatives:
+        return any(_band_matches(alt, have) for alt in alternatives)
     return any(wanted.get(field) for field in ("introduced", "fixed", "last_affected"))
 
 
-def _normalize_band(raw: Any) -> dict[str, str] | None:
-    """Strip and normalize one golden band object, or None if empty/invalid."""
+def _normalize_band(raw: Any) -> dict[str, Any] | None:
+    """Strip and normalize one golden band object, or None if empty/invalid.
+
+    A band may carry ``any_of``: a list of alternative endpoint dicts, each
+    normalized recursively. A present but non-list or empty-after-filtering
+    ``any_of`` makes the band invalid so golden typos fail loudly instead
+    of silently weakening the band.
+    """
     if not isinstance(raw, dict):
         return None
-    band: dict[str, str] = {}
+    band: dict[str, Any] = {}
     for field in ("introduced", "fixed", "last_affected"):
         value = raw.get(field)
         if value is not None and str(value).strip():
             band[field] = _strip_v(value)
+    if "any_of" in raw:
+        raw_any_of = raw.get("any_of")
+        if not isinstance(raw_any_of, list):
+            return None
+        alternatives = [
+            alt
+            for alt in (_normalize_band(item) for item in raw_any_of)
+            if alt is not None
+        ]
+        if not alternatives:
+            return None
+        band["any_of"] = alternatives
     return band or None
 
 
@@ -353,8 +374,11 @@ def score_ranges(
     expected seed must appear. Token-bag fields (``fixed`` / ``last_affected`` /
     ``introduced``) must show up on that field in some event. Explicit
     ``bands`` require each introduced→upper-bound pair to appear as some
-    produced interval (order and ECOSYSTEM vs SEMVER ignored). Listed
-    ``versions`` tokens must appear on the produced entry's top-level
+    produced interval (order and ECOSYSTEM vs SEMVER ignored); a band may
+    set ``any_of`` alternative endpoints — for advisories that state both
+    the inclusive bound and the fix release — and the produced interval
+    must match every direct band field plus at least one alternative.
+    Listed ``versions`` tokens must appear on the produced entry's top-level
     ``versions`` list. Extra events, versions, or seeds are ignored. Callers
     attach ``ManifestRangesEvaluator`` only when the golden sets ``ranges``.
     """
@@ -768,45 +792,6 @@ def _seeded_rows(
             continue
         out.append({**row, "source_component": seed})
     return out
-
-
-def _satisfying_ranges(golden: dict[str, Any]) -> list[dict[str, Any]]:
-    """Minimal produced ranges that satisfy soft golden bound tokens or bands."""
-    produced: list[dict[str, Any]] = []
-    for req in golden.get("ranges") or []:
-        if not isinstance(req, dict):
-            continue
-        range_blocks: list[dict[str, Any]] = []
-        bands = req.get("bands")
-        if isinstance(bands, list) and bands:
-            for raw_band in bands:
-                band = _normalize_band(raw_band)
-                if not band:
-                    continue
-                events = [{field: token} for field, token in band.items()]
-                range_blocks.append({"type": "ECOSYSTEM", "events": events})
-        else:
-            events: list[dict[str, str]] = []
-            for field in ("introduced", "last_affected", "fixed"):
-                for token in req.get(field) or []:
-                    text = str(token).strip()
-                    if text:
-                        events.append({field: text})
-            if events:
-                range_blocks.append({"type": "ECOSYSTEM", "events": events})
-        versions = [
-            text for token in req.get("versions") or [] if (text := str(token).strip())
-        ]
-        seed = req.get("source_component")
-        if not isinstance(seed, str) or not seed.strip():
-            continue
-        entry: dict[str, Any] = {"source_component": seed}
-        if range_blocks:
-            entry["ranges"] = range_blocks
-        if versions:
-            entry["versions"] = versions
-        produced.append(entry)
-    return produced
 
 
 def _score_golden(
@@ -1289,6 +1274,141 @@ def test_score_soft_ranges_cross_wired_bands_fails():
     assert score == 0.0
     assert reason is not None
     assert "missing band" in reason
+
+
+def _openexr_ranges(*branches: tuple[str, dict[str, str]]) -> list[dict[str, Any]]:
+    """Produced OpenEXR sibling ranges from (introduced, endpoint) pairs."""
+    return [
+        {
+            "source_component": "OpenEXR",
+            "ranges": [
+                {
+                    "type": "ECOSYSTEM",
+                    "events": [{"introduced": introduced}, dict(endpoint)],
+                }
+                for introduced, endpoint in branches
+            ],
+        }
+    ]
+
+
+def test_score_openexr_bands_accept_either_endpoint():
+    """Each branch band passes with the advisory's inclusive or fixed bound.
+
+    The CVE-2026-68515 advisory states both forms per branch ("3.3.0
+    through 3.3.12", "fixed in ... 3.3.13"), so the golden bands carry
+    ``any_of`` and the reconcile LLM may emit either endpoint, including
+    a mix across branches. The unrebound introduced-0 last_affected form
+    also passes: parallel-line rebind only raises fixed bands.
+    """
+    golden = load_goldens()["CVE-2026-68515"]
+    for upper_33, upper_34 in (
+        (
+            ("3.3.0", {"fixed": "3.3.13"}),
+            ("3.4.0", {"fixed": "3.4.14"}),
+        ),
+        (
+            ("3.3.0", {"last_affected": "3.3.12"}),
+            ("3.4.0", {"last_affected": "3.4.13"}),
+        ),
+        (
+            ("3.3.0", {"fixed": "3.3.13"}),
+            ("3.4.0", {"last_affected": "3.4.13"}),
+        ),
+        (
+            ("0", {"last_affected": "3.3.12"}),
+            ("0", {"last_affected": "3.4.13"}),
+        ),
+        (
+            ("0", {"last_affected": "3.3.12"}),
+            ("3.4.0", {"fixed": "3.4.14"}),
+        ),
+    ):
+        ranges = _openexr_ranges(
+            ("0", {"fixed": "3.2.11"}),
+            upper_33,
+            upper_34,
+        )
+        score, reason = score_ranges(golden, ranges)
+        assert score == 1.0, reason
+        assert reason is None
+
+
+def test_score_openexr_bands_reject_wrong_endpoint():
+    """A fixed token that is the inclusive bound, not the fix, fails."""
+    golden = load_goldens()["CVE-2026-68515"]
+    ranges = _openexr_ranges(
+        ("0", {"fixed": "3.2.11"}),
+        ("3.3.0", {"fixed": "3.3.12"}),
+        ("3.4.0", {"fixed": "3.4.14"}),
+    )
+    score, reason = score_ranges(golden, ranges)
+    assert score == 0.0
+    assert reason is not None
+    assert "missing band" in reason
+    assert "3.3.0" in reason
+
+
+def test_score_openexr_bands_reject_missing_branch():
+    """Dropping the 3.4.x branch interval fails the band check."""
+    golden = load_goldens()["CVE-2026-68515"]
+    ranges = _openexr_ranges(
+        ("0", {"fixed": "3.2.11"}),
+        ("3.3.0", {"fixed": "3.3.13"}),
+    )
+    score, reason = score_ranges(golden, ranges)
+    assert score == 0.0
+    assert reason is not None
+    assert "missing band" in reason
+    assert "3.4.0" in reason
+
+
+def test_score_openexr_bands_reject_cross_wired_introduced():
+    """Swapping the two branch start versions fails the band check."""
+    golden = load_goldens()["CVE-2026-68515"]
+    ranges = _openexr_ranges(
+        ("0", {"fixed": "3.2.11"}),
+        ("3.4.0", {"fixed": "3.3.13"}),
+        ("3.3.0", {"fixed": "3.4.14"}),
+    )
+    score, reason = score_ranges(golden, ranges)
+    assert score == 0.0
+    assert reason is not None
+    assert "missing band" in reason
+
+
+def test_score_openexr_bands_reject_unrebound_fixed_form():
+    """An introduced-0 fixed interval stays wrong: rebind owns raising it."""
+    golden = load_goldens()["CVE-2026-68515"]
+    ranges = _openexr_ranges(
+        ("0", {"fixed": "3.2.11"}),
+        ("0", {"fixed": "3.3.13"}),
+        ("0", {"fixed": "3.4.14"}),
+    )
+    score, reason = score_ranges(golden, ranges)
+    assert score == 0.0
+    assert reason is not None
+    assert "missing band" in reason
+
+
+def test_score_band_any_of_requires_valid_alternatives():
+    """A present but malformed or empty any_of fails the golden loudly."""
+    for bad_any_of in ("3.3.13", ["oops"], []):
+        golden = {
+            "seed": "pkg",
+            "ranges": [
+                {
+                    "source_component": "pkg",
+                    "bands": [{"introduced": "1.0", "any_of": bad_any_of}],
+                }
+            ],
+        }
+        score, reason = score_ranges(
+            golden, [{"source_component": "pkg", "ranges": []}]
+        )
+        assert score == 0.0
+        assert reason is not None
+        assert "invalid band" in reason
 
 
 def test_score_empty_ranges_rejects_invented_entry():
