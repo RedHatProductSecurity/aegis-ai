@@ -39,6 +39,11 @@ class StateFileHandler[T: BaseModel]:
     block.  ``read()`` returns ``None`` when the file is empty or unparsable,
     so a truncated or corrupt file degrades to "no state" rather than raising.
 
+    Entering the handler creates the state file if it does not exist yet: the
+    lock lives on the file itself, so a file that does not exist cannot be
+    locked, and testing for its absence before opening would race a concurrent
+    creator.  A freshly created (empty) file simply reads as "no state".
+
     .. warning::
 
        In the blocking discipline (``blocking=True``) the ``with`` block
@@ -70,6 +75,11 @@ class StateFileHandler[T: BaseModel]:
             # no state file configured -> no-op handler
             return self
 
+        # The state file is always created here, atomically with the open that
+        # yields the lock target: the lock lives on the file itself, so it can
+        # only be acquired once the file exists. Its absence is never checked
+        # beforehand -- a concurrent creator would invalidate such a check
+        # outside any lock (TOCTOU, CWE-367).
         try:
             self.state_fd = os.open(self.state_file, os.O_RDWR | os.O_CREAT, 0o644)
         except OSError as e:
@@ -96,6 +106,7 @@ class StateFileHandler[T: BaseModel]:
     def read(self) -> T | None:
         """Read and parse the model from the state file, or None if empty/corrupt."""
         if not self.state_file:
+            # no state file configured -> no-op handler
             return None
         assert self.state_fd >= 0
         with os.fdopen(self.state_fd, "r", closefd=False) as f:
