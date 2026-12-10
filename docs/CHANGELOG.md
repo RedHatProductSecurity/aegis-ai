@@ -5,6 +5,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [0.12.2] - 2026-12-10
+
+### Changed
+- KPI endpoint now uses bounded incremental refresh — each request refreshes up to `limit` stale flaws (default 400), returning partial results with a `progress` block until the full selection is scored [\[AEGIS-549\]](https://redhat.atlassian.net/browse/AEGIS-549)
+- lowered `skip_thr` from 0.6 to 0.4 for `data_quality` and `confidence`, accepting more useful suggestions that were previously discarded [\[AEGIS-564\]](https://redhat.atlassian.net/browse/AEGIS-564)
+
+### Added
+- added the `review_downstream_suggestions.py` script to review downstream suggestions [\[AEGIS-531\]](https://redhat.atlassian.net/browse/AEGIS-531)
+
+### Fixed
+- do not require `pytest` for `pip install aegis-ai`
+- skip `review-needed` label when impact suggestion is discarded due to low data quality or confidence [\[AEGIS-564\]](https://redhat.atlassian.net/browse/AEGIS-564)
+- improved `suggest-impact` CVSS accuracy for kernel storage transport subsystem CVEs with a rule for `PR:N` when the attack path is through remote fabric/transport events [\[AEGIS-567\]](https://redhat.atlassian.net/browse/AEGIS-567)
+
+
 ## [0.12.1] - 2026-12-03
 
 ### Fixed
