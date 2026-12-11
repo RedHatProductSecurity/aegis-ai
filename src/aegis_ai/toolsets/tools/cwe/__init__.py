@@ -46,30 +46,33 @@ BUNDLED_DEFS_FILE = Path(__file__).resolve().parent / "data" / "cwe_full_defs.js
 # Cosine similarity threshold for TF-IDF retrieval
 SIMILARITY_THRESHOLD = 0.12
 
-# Heuristic boosts for common CWE patterns to improve ranking
+# Heuristic boosts for common CWE patterns to improve ranking.
+# Each entry: (regex, cwe_id, boost_value, optional_hint).
+# When a hint is set, it is appended to the CWE's notes in search results.
 # fmt: off
-KEYWORD_BOOSTS: list[tuple[re.Pattern[str], str, float]] = [
-    (re.compile(r"\buse[- ]?after[- ]?free\b"), "CWE-416", 0.25),
-    (re.compile(r"\bnull (pointer|deref\w*)\b"), "CWE-476", 0.2),
-    (re.compile(r"\bheap buffer overflow\b|\bout[- ]of[- ]bounds write\b|\boob write\b"), "CWE-787", 0.25),
-    (re.compile(r"\bout[- ]of[- ]bounds read\b|\boob read\b"), "CWE-125", 0.2),
-    (re.compile(r"\binteger (overflow|wrap|underflow)\b"), "CWE-190", 0.25),
-    (re.compile(r"\bdenial[- ]of[- ]service\b|\bDoS\b|\bresource exhaustion\b|\bunbounded\b|\bno (limits|throttling)\b"), "CWE-770", 0.25),
-    (re.compile(r"\b(regex|regular expression|catastrophic backtracking|exponential)\b"), "CWE-1333", 0.2),
-    (re.compile(r"\bsession fixation\b"), "CWE-613", 0.25),
-    (re.compile(r"\bcommand injection\b"), "CWE-78", 0.25),
-    (re.compile(r"\bpath traversal\b"), "CWE-22", 0.2),
-    (re.compile(r"\bdouble free\b"), "CWE-415", 0.25),
-    (re.compile(r"\brace (condition)?\b"), "CWE-366", 0.2),
-    # CWE-825: Expired/Dangling Pointer Dereference
-    (re.compile(r"\b(dangling|stale|expired) pointer\b"), "CWE-825", 0.25),
-    (re.compile(r"\b(assert\w*|abort)\b.*\b(fail|reach|trigger|hit)\b|\breachable assert"), "CWE-617", 0.2),
+KEYWORD_BOOSTS: list[tuple[re.Pattern[str], str, float, str | None]] = [
+    (re.compile(r"\buse[- ]?after[- ]?free\b"), "CWE-825", 0.25, None),
+    (re.compile(r"\bnull (pointer|deref\w*)\b"), "CWE-476", 0.2, None),
+    (re.compile(r"\bheap buffer overflow\b|\bout[- ]of[- ]bounds write\b|\boob write\b"), "CWE-787", 0.25, None),
+    (re.compile(r"\bout[- ]of[- ]bounds read\b|\boob read\b"), "CWE-125", 0.2, None),
+    (re.compile(r"\binteger (overflow|wrap|underflow)\b"), "CWE-190", 0.25, None),
+    (re.compile(r"\bdenial[- ]of[- ]service\b|\bDoS\b|\bresource exhaustion\b|\bunbounded\b|\bno (limits|throttling)\b"), "CWE-770", 0.25, None),
+    (re.compile(r"\b(regex|regular expression|catastrophic backtracking|exponential)\b"), "CWE-1333", 0.2, None),
+    (re.compile(r"\bsession fixation\b"), "CWE-613", 0.25, None),
+    (re.compile(r"\bcommand injection\b"), "CWE-78", 0.25, None),
+    (re.compile(r"\bpath traversal\b"), "CWE-22", 0.2, None),
+    (re.compile(r"\bdouble free\b"), "CWE-415", 0.25, None),
+    (re.compile(r"\brace (condition)?\b"), "CWE-366", 0.2, None),
+    # CWE-825: Expired/Dangling Pointer Dereference (also covers use-after-free)
+    (re.compile(r"\b(dangling|stale|expired)\b"), "CWE-825", 0.5,
+     "Keyword match: 'stale/dangling/expired' — this CWE covers accessing memory, pointers, or contexts that were previously valid but have since been freed or invalidated (use-after-free)."),
+    (re.compile(r"\b(assert\w*|abort)\b.*\b(fail|reach|trigger|hit)\b|\breachable assert"), "CWE-617", 0.2, None),
     # CWE-459: Incomplete Cleanup (temp files, leftover artifacts)
-    (re.compile(r"\b(incomplete|missing) cleanup\b|\bnot (deleted|removed)\b|\btemporary file\b|\bleft in (/tmp|tmp|temp)\b"), "CWE-459", 0.25),
+    (re.compile(r"\b(incomplete|missing) cleanup\b|\bnot (deleted|removed)\b|\btemporary file\b|\bleft in (/tmp|tmp|temp)\b"), "CWE-459", 0.25, None),
     # CWE-772: Missing Release of Resource after Effective Lifetime (resource leak)
-    (re.compile(r"\b(resource|handle|file|socket|descriptor)\b.*\b(leak|not (freed|released|closed)|missing (free|release|close))\b"), "CWE-772", 0.25),
+    (re.compile(r"\b(resource|handle|file|socket|descriptor)\b.*\b(leak|not (freed|released|closed)|missing (free|release|close))\b"), "CWE-772", 0.25, None),
     # CWE-354: Improper Validation of Integrity Check Value (signature/MAC/checksum not verified)
-    (re.compile(r"\b(signature|sig|mac|hmac|checksum|integrity (check|value))\b.*\b(not|missing|skipped|no)\b.*\b(verify|validation|check)\b"), "CWE-354", 0.3),
+    (re.compile(r"\b(signature|sig|mac|hmac|checksum|integrity (check|value))\b.*\b(not|missing|skipped|no)\b.*\b(verify|validation|check)\b"), "CWE-354", 0.3, None),
 ]
 # fmt: on
 
@@ -406,13 +409,16 @@ class CWEManager:
 
         # Heuristic boosts for common CWE patterns to improve ranking
         boosts: dict[int, float] = {}
-        for pattern, cwe_id, boost in KEYWORD_BOOSTS:
+        hints: dict[int, str] = {}
+        for pattern, cwe_id, boost, hint in KEYWORD_BOOSTS:
             if pattern.search(query):
                 try:
                     idx = self._index_to_cweid.index(cwe_id)
                 except ValueError:
                     continue
                 boosts[idx] = max(boosts.get(idx, 0.0), boost)
+                if hint:
+                    hints[idx] = hint
         if boosts:
             sims = sims.copy()
             for idx, add in boosts.items():
@@ -432,7 +438,12 @@ class CWEManager:
             cwe_details = self._definitions.get(cwe_id)
             if cwe_details and not cwe_details["disallowed"]:
                 logger.debug(f"Matched on allowed {cwe_id} with score: {score:.4f}")
-                results.append(CWE(cwe_id=cwe_id, score=score, **cwe_details))
+                overrides: dict = {}
+                if idx in hints:
+                    overrides["name"] = f"{cwe_details['name']} — {hints[idx]}"
+                results.append(
+                    CWE(cwe_id=cwe_id, score=score, **{**cwe_details, **overrides})
+                )
         return results
 
     def get_allowed_cwe_ids(self) -> list[CWEID]:
