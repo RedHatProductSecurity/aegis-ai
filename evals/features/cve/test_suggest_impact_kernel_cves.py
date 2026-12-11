@@ -29,8 +29,10 @@ from aegis_ai.agents import rh_feature_agent
 from aegis_ai.data_models import CVEID
 from aegis_ai.features.cve import SuggestImpact, SuggestImpactModel
 from evals.features.common import (
+    build_case_overrides,
     common_feature_evals,
     export_eval_results,
+    get_case_exec_kwargs,
     run_evaluation,
 )
 from evals.features.cve.test_suggest_impact import (
@@ -48,6 +50,16 @@ SEVERITY_RANK = {"CRITICAL": 0, "IMPORTANT": 1, "MODERATE": 2, "LOW": 3, "NONE":
 # per evaluation case exclusion of fields in OSIDB flaw data
 OSIDB_FIELD_MASKS: dict[str, list[str]] = {
     "CVE-2026-98432": ["cvss_scores", "references"],
+    "CVE-2026-99312": [
+        "cvss_scores",
+        "cwe_id",
+        "description",
+        "impact",
+        "mitigation",
+        "references",
+        "statement",
+        "title",
+    ],
 }
 
 # per evaluation case disabling of tools
@@ -255,19 +267,12 @@ evals = common_feature_evals + [
 ]
 
 
-_case_overrides: dict[str, SuggestImpactCase] = {
-    c.inputs: c for c in cases if c._extra_exclude_osidb_fields or c._disabled_tools
-}
+_case_overrides = build_case_overrides(cases)
 
 
 async def suggest_impact_kernel(cve_id: CVEID) -> SuggestImpactModel:
     feature = SuggestImpact(rh_feature_agent)
-    case = _case_overrides.get(str(cve_id))
-    result = await feature.exec(
-        cve_id,
-        extra_exclude_osidb_fields=case._extra_exclude_osidb_fields if case else None,
-        disabled_tools=case._disabled_tools if case else None,
-    )
+    result = await feature.exec(cve_id, **get_case_exec_kwargs(_case_overrides, cve_id))
     return result.output
 
 
