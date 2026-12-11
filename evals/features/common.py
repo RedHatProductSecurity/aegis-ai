@@ -663,3 +663,26 @@ common_feature_evals = [
     FeatureMetricsEvaluator(),
     ToolsUsedEvaluator(),
 ]
+
+
+def build_case_overrides(cases):
+    """Build a {cve_id: case} lookup for cases that need per-case exec kwargs."""
+    return {
+        c.inputs: c
+        for c in cases
+        if getattr(c, "_extra_exclude_osidb_fields", None)
+        or getattr(c, "_disabled_tools", None)
+    }
+
+
+def get_case_exec_kwargs(case_overrides, cve_id):
+    """Return keyword args to forward to Feature.exec for a given CVE."""
+    case = case_overrides.get(str(cve_id))
+    if not case:
+        return {}
+    kwargs = {}
+    if getattr(case, "_extra_exclude_osidb_fields", None):
+        kwargs["extra_exclude_osidb_fields"] = case._extra_exclude_osidb_fields
+    if getattr(case, "_disabled_tools", None):
+        kwargs["disabled_tools"] = case._disabled_tools
+    return kwargs

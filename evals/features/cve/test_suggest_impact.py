@@ -12,8 +12,10 @@ from aegis_ai.features.cve.impact_mappings import score_cvss3_diff, score_impact
 from aegis_ai.features.cve.kernel import is_kernel_component
 from evals.features.common import (
     DataQualityEvaluator,
+    build_case_overrides,
     common_feature_evals,
     create_llm_judge,
+    get_case_exec_kwargs,
     make_eval_reason,
     reflect_confidence,
     run_evaluation,
@@ -609,20 +611,13 @@ cases = [
     ),
 ]
 
-_case_overrides: dict[str, SuggestImpactCase] = {
-    c.inputs: c for c in cases if c._extra_exclude_osidb_fields or c._disabled_tools
-}
+_case_overrides = build_case_overrides(cases)
 
 
 async def suggest_impact(cve_id: CVEID) -> SuggestImpactModel:
     """use rh_feature_agent to suggest Impact for the given CVE"""
     feature = SuggestImpact(rh_feature_agent)
-    case = _case_overrides.get(str(cve_id))
-    result = await feature.exec(
-        cve_id,
-        extra_exclude_osidb_fields=case._extra_exclude_osidb_fields if case else None,
-        disabled_tools=case._disabled_tools if case else None,
-    )
+    result = await feature.exec(cve_id, **get_case_exec_kwargs(_case_overrides, cve_id))
     return result.output
 
 
