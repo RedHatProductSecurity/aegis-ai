@@ -1622,11 +1622,12 @@ class SuggestManifestComponentAndState(Feature):
     outside the candidate set are post-filtered out. Soft-label packaging drop
     reasons (plugins, lookalikes, subpackages, …) and version_package / compat
     keeps are hard-enforced after the agent, not only advisory. Each kept row
-    carries ``source_component`` from the flaw seed. OSV ECOSYSTEM/SEMVER
-    ranges are stored beside the rows. When OSV has no version range, regex
-    proposes stated-fix candidates and a reconcile prompt emits the final
-    ranges, a version list, or omit from the advisory. Row affectedness is
-    left to ACE.
+    carries ``source_component`` from the flaw seed, and a name cataloged in
+    several registries keeps one row per ecosystem (uv on pypi and cargo).
+    OSV ECOSYSTEM/SEMVER ranges are stored beside the rows. When OSV has no
+    version range, regex proposes stated-fix candidates and a reconcile
+    prompt emits the final ranges, a version list, or omit from the advisory.
+    Row affectedness is left to ACE.
     """
 
     def __init__(self, agent):
@@ -1779,7 +1780,9 @@ class SuggestManifestComponentAndState(Feature):
         output = result.output
         output.cve_id = cve_id
         short_names = suppressed_short_path_names(
-            gathered.seeds, gathered.allowed_names()
+            gathered.seeds,
+            gathered.allowed_names(),
+            gathered.candidates,
         )
         rejected = rejected_soft_label_names(gathered.candidates)
         allowed = gathered.allowed_names() - short_names - rejected
@@ -1821,7 +1824,10 @@ class SuggestManifestComponentAndState(Feature):
             gathered.seeds,
             _confirm_catalog_name,
         )
-        output.manifest_components = drop_short_segments_of_kept_modules(promoted)
+        output.manifest_components = drop_short_segments_of_kept_modules(
+            promoted,
+            gathered.seeds,
+        )
         if promotion_note and promotion_note not in (output.explanation or ""):
             output.explanation = (
                 f"{output.explanation.rstrip()} {promotion_note}".strip()
