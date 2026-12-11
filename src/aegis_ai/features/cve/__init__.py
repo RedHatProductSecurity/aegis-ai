@@ -1622,11 +1622,12 @@ class SuggestManifestComponentAndState(Feature):
     outside the candidate set are post-filtered out. Soft-label packaging drop
     reasons (plugins, lookalikes, subpackages, …) and version_package / compat
     keeps are hard-enforced after the agent, not only advisory. Each kept row
-    carries ``source_component`` from the flaw seed. OSV ECOSYSTEM/SEMVER
-    ranges are stored beside the rows. When OSV has no version range, regex
-    proposes stated-fix candidates and a reconcile prompt emits the final
-    ranges, a version list, or omit from the advisory. Row affectedness is
-    left to ACE.
+    carries ``source_component`` from the flaw seed, and a name cataloged in
+    several registries keeps one row per ecosystem (uv on pypi and cargo).
+    OSV ECOSYSTEM/SEMVER ranges are stored beside the rows. When OSV has no
+    version range, regex proposes stated-fix candidates and a reconcile
+    prompt emits the final ranges, a version list, or omit from the advisory.
+    Row affectedness is left to ACE.
     """
 
     def __init__(self, agent):
@@ -1729,6 +1730,7 @@ class SuggestManifestComponentAndState(Feature):
 - Keep OpenShift Go fork paths: github.com/openshift-priv/<project> is looked up as github.com/openshift/<project> (public fork of the upstream repo with the same name). Treat that packaging as same-project downstream of the upstream seed — not a separate upstream.
 - Keep every catalog-present version-suffixed packaging name for the seed (libsoup3, openssl3, zabbix6.0, OpenImageIO2.5); do not drop them as separate upstreams.
 - Attach exactly one of build_type, ecosystem, or rhcos per row. Keep the soft-label baseline search key for each kept name: build_type for exact build-name matches (rpm/container/maven/generic builds); ecosystem for bundled registry packages (maven GAVs, npm, golang modules, …). Never emit ecosystem: rpm. Never rewrite ecosystem:maven to build_type:maven for a coordinate that only appears as a bundled maven component.
+- A name published to several registries carries one row per registry (uv on pypi and cargo), keyed by the same source_component seed.
 - Keep the soft_label_baseline rhcos:rpm companion for each kept RPM name that already has one; do not invent RHCOS rows for names without a baseline companion.
 - Set source_component on every row to the Flaw.components seed that row was mapped from (see candidate soft-label seed / soft_label_baseline). Do not invent a seed absent from flaw_components.
 - Explain keep/drop and usage briefly, including why high-build-count importers were omitted or small importers were kept.
@@ -1779,7 +1781,9 @@ class SuggestManifestComponentAndState(Feature):
         output = result.output
         output.cve_id = cve_id
         short_names = suppressed_short_path_names(
-            gathered.seeds, gathered.allowed_names()
+            gathered.seeds,
+            gathered.allowed_names(),
+            gathered.candidates,
         )
         rejected = rejected_soft_label_names(gathered.candidates)
         allowed = gathered.allowed_names() - short_names - rejected
@@ -1821,7 +1825,10 @@ class SuggestManifestComponentAndState(Feature):
             gathered.seeds,
             _confirm_catalog_name,
         )
-        output.manifest_components = drop_short_segments_of_kept_modules(promoted)
+        output.manifest_components = drop_short_segments_of_kept_modules(
+            promoted,
+            gathered.seeds,
+        )
         if promotion_note and promotion_note not in (output.explanation or ""):
             output.explanation = (
                 f"{output.explanation.rstrip()} {promotion_note}".strip()

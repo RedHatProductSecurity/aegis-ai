@@ -372,6 +372,78 @@ def test_nuclei_short_rpm_when_the_module_path_is_absent():
     assert _by_name(result)["nuclei"].build_type == "rpm"
 
 
+def test_same_name_published_to_pypi_and_cargo_yields_two_rows():
+    """uv cataloged as pypi and cargo keeps one row per registry (AEGIS-574)."""
+    result, _urls = _collect(
+        {
+            "components": ["uv"],
+            "title": "uv: race in the progress bar",
+            "references": ["https://github.com/astral-sh/uv"],
+        },
+        components={"uv": ["pypi", "cargo"]},
+        projects={},
+        packages={},
+    )
+    names = _names(result)
+    assert names.count("uv") == 2
+    keys = sorted(
+        (row.build_type, row.ecosystem) for row in result.rows if row.name == "uv"
+    )
+    assert keys == [(None, "cargo"), (None, "pypi")]
+    assert all(row.source_component == "uv" for row in result.rows if row.name == "uv")
+
+
+def test_registry_seed_beside_repo_path_keeps_registry_rows():
+    """uv beside github.com/astral-sh/uv keeps pypi/cargo rows (AEGIS-574).
+
+    The bare registry name is the package name on pypi/cargo; it must not
+    be suppressed as shorthand of the repository-path co-seed.
+    """
+    result, _urls = _collect(
+        {
+            "components": ["uv", "github.com/astral-sh/uv"],
+            "title": "uv: TOCTOU in the wheel cache",
+            "references": ["https://github.com/astral-sh/uv"],
+        },
+        components={"uv": ["pypi", "cargo"]},
+        projects={},
+        packages={},
+    )
+    names = _names(result)
+    assert names.count("uv") == 2
+    keys = sorted(row.ecosystem for row in result.rows if row.name == "uv")
+    assert keys == ["cargo", "pypi"]
+    assert all(row.source_component == "uv" for row in result.rows if row.name == "uv")
+
+
+def test_scoped_npm_seed_short_name_stays_suppressed():
+    """Bare xmldom beside @xmldom/xmldom is a different package, not exempt."""
+    result, _urls = _collect(
+        {
+            "components": ["xmldom", "@xmldom/xmldom"],
+            "title": "xmldom misuse of uninitialized memory",
+        },
+        components={"@xmldom/xmldom": ["npm"], "xmldom": ["npm"]},
+        projects={},
+        packages={},
+    )
+    assert _names(result) == ["@xmldom/xmldom"]
+
+
+def test_short_golang_seed_beside_repo_path_stays_suppressed():
+    """golang hits of a bare short seed stay shorthand, not registry rows."""
+    result, _urls = _collect(
+        {
+            "components": ["rclone", "github.com/rclone/rclone"],
+            "title": "rclone overflow",
+        },
+        components={"rclone": ["golang"], "github.com/rclone/rclone": ["golang"]},
+        projects={},
+        packages={},
+    )
+    assert _names(result) == ["github.com/rclone/rclone"]
+
+
 def test_ion_java_is_empty():
     """Ion java is empty."""
     result, _urls = _collect(
@@ -708,6 +780,126 @@ async def test_feature_records_the_osidb_flaw_as_a_tool(monkeypatch):
     assert "osidb_tool" in output.tools_used
     assert output.confidence == 0.9
     assert len(output.explanation) >= 80
+
+
+@pytest.mark.asyncio
+async def test_feature_keeps_pypi_and_cargo_rows_for_uv(monkeypatch):
+    """CVE-2026-149508 regression: uv keeps pypi and cargo rows (AEGIS-574).
+
+    The flaw lists the bare registry seed beside its repository path. The
+    catalog holds the same name as both a pypi and a cargo component; the
+    feature output must keep one row per registry instead of suppressing
+    the bare name as shorthand or collapsing the rows into one.
+    """
+
+    def get_json(url: str, *, timeout: float | None = None, deadline=None):
+        del timeout, deadline
+        if "/api/v0alpha/components" in url:
+            requested = urllib.parse.unquote(url)
+            if "*" in requested:
+                return {"data": [], "total": 0}
+            if "name=uv" in requested:
+                return {
+                    "data": [
+                        {"name": "uv", "type": "pypi", "build_count": 4},
+                        {"name": "uv", "type": "cargo", "build_count": 2},
+                    ],
+                    "total": 2,
+                }
+            return {"data": [], "total": 0}
+        if "/api/v2/projects" in url:
+            return {"items": [], "total_items": 0}
+        return {"data": []}
+
+    class _RetrievedFlaw:
+        def model_dump(self):
+            return {
+                "components": ["uv", "github.com/astral-sh/uv"],
+                "title": "uv: TOCTOU in the wheel cache",
+                "description": "A race in uv's wheel cache.",
+                "comment_zero": "A race in uv's wheel cache.",
+                "cve_description": "",
+                "statement": "",
+                "references": [],
+                "upstream_data": None,
+            }
+
+    async def cve_retrieve(cve_id):
+        return _RetrievedFlaw()
+
+    monkeypatch.setattr(
+        "aegis_ai.features.cve.downstream.http_get_json",
+        get_json,
+    )
+    monkeypatch.setattr(
+        "aegis_ai.features.cve.osidb_tool.cve_retrieve",
+        cve_retrieve,
+    )
+    monkeypatch.setattr(
+        "aegis_ai.features.cve.downstream.get_settings",
+        lambda: type(
+            "Settings",
+            (),
+            {
+                "bomq_url": PRIMARY,
+                "bomq_community_url": "",
+                "anitya_url": ANITYA,
+            },
+        )(),
+    )
+
+    from aegis_ai.features.cve import SuggestManifestComponentAndState
+
+    class _Agent:
+        name = "RHFeatureAgent"
+
+    feature = SuggestManifestComponentAndState(agent=_Agent())
+
+    async def fake_guarded_run(prompt, **kwargs):
+        output = SuggestManifestComponentAndStateModel(
+            cve_id="CVE-2026-149508",
+            manifest_components=[
+                ManifestComponentEntry(
+                    name=row["name"],
+                    build_type=row.get("build_type"),
+                    ecosystem=row.get("ecosystem"),
+                    rhcos=row.get("rhcos"),
+                    source_component=row.get("source_component") or row["name"],
+                )
+                for row in prompt.context.soft_label_baseline
+            ],
+            usage=ManifestUsageAnalysis(
+                vulnerable_unit="uv",
+                caller_role="every_importer",
+                runs_vulnerable_code=["uv"],
+                importer_only=[],
+            ),
+            explanation=(
+                "uv runs the vulnerable wheel-cache code for every importer; "
+                "the same name publishes to pypi and cargo."
+            ),
+            confidence=0.9,
+            data_quality=0.9,
+            tools_used=[],
+            disclaimer=(
+                "This response was generated by Aegis AI "
+                "(https://github.com/RedHatProductSecurity/aegis-ai) using "
+                "generative AI for informational purposes. All findings should "
+                "be validated by a human expert."
+            ),
+        )
+        return type("Result", (), {"output": output})()
+
+    monkeypatch.setattr(feature, "guarded_run", fake_guarded_run)
+    result = await feature.exec("CVE-2026-149508")
+    output = result.output
+    uv_rows = [row for row in output.manifest_components if row.name == "uv"]
+    assert len(output.manifest_components) == 2
+    assert sorted(row.ecosystem for row in uv_rows) == ["cargo", "pypi"]
+    assert all(row.build_type is None for row in uv_rows)
+    assert all(row.source_component == "uv" for row in uv_rows)
+    assert "osidb_tool" in output.tools_used
+    assert "bomq_components" in output.tools_used
 
 
 def test_catalog_query_names_add_reference_caller_token():
@@ -1566,6 +1758,33 @@ def test_drop_suppressed_short_path_after_usage_policy_confirm():
     assert [row.name for row in final] == ["github.com/rclone/rclone"]
 
 
+def test_suppressed_short_path_names_exempts_registry_seed_hits():
+    """A bare registry seed keeps its rows beside a path co-seed (AEGIS-574)."""
+    seeds = ["uv", "github.com/astral-sh/uv"]
+    candidates = {"uv"}
+    hits = [CatalogHit("uv", "pypi", 4), CatalogHit("uv", "cargo", 2)]
+    # Names-only call keeps historic suppression behavior.
+    assert suppressed_short_path_names(seeds, candidates) == {"uv"}
+    # Candidate hits prove uv is the registry package name: no suppression.
+    assert suppressed_short_path_names(seeds, candidates, hits) == set()
+
+
+def test_suppressed_short_path_names_keeps_scoped_npm_suppressed():
+    """xmldom beside @xmldom/xmldom stays suppressed even with npm hits."""
+    seeds = ["xmldom", "@xmldom/xmldom"]
+    candidates = {"@xmldom/xmldom", "xmldom"}
+    hits = [CatalogHit("xmldom", "npm", 9)]
+    assert suppressed_short_path_names(seeds, candidates, hits) == {"xmldom"}
+
+
+def test_suppressed_short_path_names_rclone_stays_suppressed_with_hits():
+    """A path segment that is not a flaw seed stays shorthand."""
+    seeds = ["github.com/rclone/rclone"]
+    candidates = {"github.com/rclone/rclone", "rclone"}
+    hits = [CatalogHit("rclone", "npm", 3), CatalogHit("rclone", "golang", 7)]
+    assert suppressed_short_path_names(seeds, candidates, hits) == {"rclone"}
+
+
 def test_align_manifest_search_keys_restores_maven_ecosystem():
     """LLM often emits build_type:maven; soft-label marks bundled GAVs as ecosystem."""
     entries = [
@@ -1641,6 +1860,36 @@ def test_align_manifest_copies_baseline_source_component_when_blank():
     aligned = align_manifest_search_keys(entries, baseline)
     assert aligned[0].source_component == "github.com/prometheus/common"
     assert aligned[1].source_component == "prometheus"
+
+
+def test_align_manifest_search_keys_keeps_distinct_registry_keys():
+    """Both same-name registry rows keep their own keys (AEGIS-574)."""
+    entries = [
+        ManifestComponentEntry(name="uv", ecosystem="pypi", source_component="uv"),
+        ManifestComponentEntry(name="uv", ecosystem="cargo", source_component="uv"),
+    ]
+    baseline = [
+        DownstreamRow(name="uv", ecosystem="pypi", source_component="uv"),
+        DownstreamRow(name="uv", ecosystem="cargo", source_component="uv"),
+    ]
+    aligned = align_manifest_search_keys(entries, baseline)
+    assert [(row.ecosystem, row.build_type) for row in aligned] == [
+        ("pypi", None),
+        ("cargo", None),
+    ]
+
+
+def test_align_manifest_search_keys_realigns_unknown_registry_key():
+    """A same-name key with no baseline row still realigns to the baseline."""
+    entries = [
+        ManifestComponentEntry(name="uv", ecosystem="npm", source_component="uv"),
+    ]
+    baseline = [
+        DownstreamRow(name="uv", ecosystem="pypi", source_component="uv"),
+    ]
+    aligned = align_manifest_search_keys(entries, baseline)
+    assert aligned[0].ecosystem == "pypi"
+    assert aligned[0].build_type is None
 
 
 def test_rows_carry_source_component_without_verdict():
@@ -2078,6 +2327,133 @@ def test_drop_short_segment_when_full_module_is_kept():
         "github.com/openshift-priv/prometheus",
         "prometheus3.13",
     ]
+
+
+def test_drop_short_segment_keeps_bare_registry_seed_rows():
+    """Bare pypi/cargo seed rows survive beside a kept repo path (AEGIS-574)."""
+    entries = [
+        ManifestComponentEntry(
+            name="github.com/astral-sh/uv",
+            ecosystem="golang",
+            source_component="github.com/astral-sh/uv",
+        ),
+        ManifestComponentEntry(name="uv", ecosystem="pypi", source_component="uv"),
+        ManifestComponentEntry(name="uv", ecosystem="cargo", source_component="uv"),
+        ManifestComponentEntry(name="uv", ecosystem="golang", source_component="uv"),
+    ]
+    kept = drop_short_segments_of_kept_modules(
+        entries,
+        ["uv", "github.com/astral-sh/uv"],
+    )
+    assert [(row.name, row.ecosystem) for row in kept] == [
+        ("github.com/astral-sh/uv", "golang"),
+        ("uv", "pypi"),
+        ("uv", "cargo"),
+    ]
+    # Without seeds the historic shorthand behavior applies.
+    assert [row.name for row in drop_short_segments_of_kept_modules(entries)] == [
+        "github.com/astral-sh/uv"
+    ]
+
+
+def test_usage_policy_keeps_one_row_per_registry():
+    """Same-name pypi and cargo rows both survive the usage policy (AEGIS-574)."""
+    entries = [
+        ManifestComponentEntry(name="uv", ecosystem="pypi", source_component="uv"),
+        ManifestComponentEntry(name="uv", ecosystem="cargo", source_component="uv"),
+    ]
+    candidates = _usage_candidates(
+        ("uv", "pypi", "seed", "uv", 4),
+        ("uv", "cargo", "seed", "uv", 2),
+    )
+    kept, explanation = apply_usage_policy(
+        entries,
+        vulnerable_unit="uv",
+        caller_role="every_importer",
+        runs_vulnerable_code=["uv"],
+        importer_only=[],
+        candidates=candidates,
+        explanation="uv runs the vulnerable progress-report code.",
+    )
+    assert [(row.name, row.ecosystem) for row in kept] == [
+        ("uv", "pypi"),
+        ("uv", "cargo"),
+    ]
+    assert all(row.source_component == "uv" for row in kept)
+    assert "uv runs the vulnerable progress-report code." in explanation
+
+
+def test_usage_policy_dedupes_same_key_rows():
+    """An exact duplicate row with the same key collapses to one."""
+    entries = [
+        ManifestComponentEntry(name="uv", ecosystem="pypi", source_component="uv"),
+        ManifestComponentEntry(name="uv", ecosystem="pypi", source_component="uv"),
+        ManifestComponentEntry(name="uv", ecosystem="cargo", source_component="uv"),
+    ]
+    candidates = _usage_candidates(
+        ("uv", "pypi", "seed", "uv", 4),
+        ("uv", "cargo", "seed", "uv", 2),
+    )
+    kept, _explanation = apply_usage_policy(
+        entries,
+        vulnerable_unit="uv",
+        caller_role="every_importer",
+        runs_vulnerable_code=["uv"],
+        importer_only=[],
+        candidates=candidates,
+        explanation="",
+    )
+    assert [(row.name, row.ecosystem) for row in kept] == [
+        ("uv", "pypi"),
+        ("uv", "cargo"),
+    ]
+
+
+def test_usage_policy_restores_one_row_per_registry():
+    """A runs_vulnerable_code name with two catalog types restores two rows."""
+    entries = []
+    candidates = _usage_candidates(
+        ("uv", "pypi", "seed", "uv", 4),
+        ("uv", "cargo", "seed", "uv", 2),
+    )
+    kept, _explanation = apply_usage_policy(
+        entries,
+        vulnerable_unit="uv",
+        caller_role="every_importer",
+        runs_vulnerable_code=["uv"],
+        importer_only=[],
+        candidates=candidates,
+        explanation="",
+    )
+    assert [(row.name, row.ecosystem) for row in kept] == [
+        ("uv", "pypi"),
+        ("uv", "cargo"),
+    ]
+    assert all(row.source_component == "uv" for row in kept)
+
+
+def test_usage_policy_importer_gate_drops_all_registry_rows():
+    """An importer-only drop removes every row of the name, either key."""
+    entries = [
+        ManifestComponentEntry(name="uv", ecosystem="pypi", source_component="uv"),
+        ManifestComponentEntry(name="uv", ecosystem="cargo", source_component="uv"),
+    ]
+    candidates = _usage_candidates(
+        ("uv", "pypi", "seed", "uv", 4000),
+        ("uv", "cargo", "seed", "uv", 3000),
+    )
+    kept, explanation = apply_usage_policy(
+        entries,
+        vulnerable_unit="uv-core",
+        caller_role="product_feature",
+        runs_vulnerable_code=["uv-core"],
+        importer_only=["uv"],
+        candidates=candidates,
+        explanation="Only uv-core runs the vulnerable feature.",
+    )
+    assert kept == []
+    assert "Omitted importer-only catalog names" in explanation
+    assert "uv" in explanation
 
 
 def test_usage_policy_every_importer_keeps_high_build_count_unit():

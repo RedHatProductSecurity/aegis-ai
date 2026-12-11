@@ -42,6 +42,9 @@ _PROMISCUOUS_NAME_THRESHOLD = 50
 IMPORTER_AFFECT_LIMIT = 100
 
 _LEGAL_ECOSYSTEMS = ("golang", "maven", "npm", "pypi", "cargo", "gem", "generic")
+# Registries whose package name is the bare name, so a bare component seed
+# keeps its own rows beside a path-form co-seed (uv + github.com/astral-sh/uv).
+_BARE_REGISTRY_ECOSYSTEMS = frozenset({"pypi", "cargo", "gem", "npm"})
 _REGISTRY_BACKENDS = ("crates.io", "pypi", "rubygems", "cpan", "npm", "maven")
 _PACKAGING_PREFIXES = {"mingw", "mingw64", "cross"}
 # Arch-split Fedora RPMs collapse onto the OSIDB SRPM/collection name.
@@ -551,13 +554,18 @@ def collect_downstream(
 def suppressed_short_path_names(
     seeds: list[str],
     candidate_names: set[str],
+    candidate_hits: list[Any] | None = None,
 ) -> set[str]:
     """Bare final segments to omit when a fuller seed path is a catalog hit.
 
-    Includes short names that only appear as the final segment of another seed
-    (scoped npm), plus the rclone case: when a module-path seed itself is in
+    Includes short names that only appear as the final segment of another
+    seed (scoped npm), plus the rclone case: when a module-path seed itself is in
     ``candidate_names``, suppress that path's final segment. When the path is
     absent from the catalog, Anitya may still supply a short RPM name (nuclei).
+
+    ``candidate_hits`` exempts bare registry package seeds: a Flaw.components
+    entry such as ``uv`` beside ``github.com/astral-sh/uv`` keeps its rows —
+    pypi/cargo publish under the bare name (AEGIS-574).
     """
     short = _short_seed_names(seeds)
     folded_candidates = {name.casefold() for name in candidate_names}
@@ -567,6 +575,23 @@ def suppressed_short_path_names(
         segment = seed.rsplit("/", 1)[-1].casefold()
         if segment:
             short.add(segment)
+    if candidate_hits is not None:
+        hit_types: dict[str, set[str]] = {}
+        for hit in candidate_hits:
+            name = getattr(hit, "name", None)
+            hit_type = getattr(hit, "type", None)
+            if isinstance(name, str):
+                hit_types.setdefault(name.casefold(), set()).add(
+                    hit_type if isinstance(hit_type, str) else ""
+                )
+        short = {
+            name
+            for name in short
+            if not any(
+                _short_seed_registry_exempt(name, kind, seeds)
+                for kind in hit_types.get(name, set())
+            )
+        }
     return short
 
 
@@ -578,7 +603,9 @@ def resolve_soft_label_rows(
     """Keep soft-label keepers and attach RHCOS companions with source_component."""
     planned: list[dict[str, Any]] = []
     seen: set[tuple[str, str, str]] = set()
-    short_seeds = suppressed_short_path_names(seeds, {hit.name for hit in candidates})
+    short_seeds = suppressed_short_path_names(
+        seeds, {hit.name for hit in candidates}, candidates
+    )
 
     catalog_types: dict[str, list[CatalogHit]] = {}
     for hit in candidates:
@@ -604,10 +631,10 @@ def resolve_soft_label_rows(
             continue
         module_path = _is_module_path(hit.name)
         classified = _classify(catalog_types.get(hit.name.casefold(), []), module_path)
-        if classified is None:
-            continue
-        kind, value = classified
-        add(hit.name, kind, value, seed=hit.seed)
+        # One row per search key: a name published to pypi and cargo is two
+        # downstream rows (AEGIS-574).
+        for kind, value in classified:
+            add(hit.name, kind, value, seed=hit.seed)
 
     return _build_downstream_rows(planned, rhcos_names)
 
@@ -761,11 +788,12 @@ def promote_reference_caller_modules(
         if not hits:
             continue
         seed = getattr(short, "source_component", None)
-        entry = _manifest_entry_from_hits(
+        rows = _manifest_entries_from_hits(
             path, hits, _default_manifest_entry, source_component=seed
         )
-        if entry is None:
+        if not rows:
             continue
+        entry = rows[0]
         replacements[segment] = entry
         notes.append(
             f"Replaced bare {getattr(short, 'name', segment)} with {entry.name} "
@@ -791,10 +819,17 @@ def promote_reference_caller_modules(
     return promoted, " ".join(notes)
 
 
-def drop_short_segments_of_kept_modules(entries: list[Any]) -> list[Any]:
+def drop_short_segments_of_kept_modules(
+    entries: list[Any],
+    seeds: list[str] | None = None,
+) -> list[Any]:
     """Drop a bare ecosystem shorthand when that module path is also kept.
 
     Build-typed packaging (RPM / container) with the same final token stays.
+    Bare registry rows for a Flaw.components seed also stay: ``uv`` beside a
+    kept ``github.com/astral-sh/uv`` path is the real pypi/cargo package
+    name, not shorthand (AEGIS-574). Remaining bare shorthand of a kept
+    path drops, including golang (rclone) and bare non-seed names.
     """
     module_segments = {
         entry.name.rsplit("/", 1)[-1].casefold()
@@ -803,6 +838,11 @@ def drop_short_segments_of_kept_modules(entries: list[Any]) -> list[Any]:
     }
     if not module_segments:
         return entries
+    seed_names = {
+        seed.casefold()
+        for seed in (seeds or [])
+        if isinstance(seed, str) and seed.strip()
+    }
     return [
         entry
         for entry in entries
@@ -811,6 +851,13 @@ def drop_short_segments_of_kept_modules(entries: list[Any]) -> list[Any]:
             and "/" not in entry.name
             and entry.name.casefold() in module_segments
             and getattr(entry, "build_type", None) is None
+            and not (
+                seed_names
+                and entry.name.casefold() in seed_names
+                and _short_seed_registry_exempt(
+                    entry.name, getattr(entry, "ecosystem", None), list(seeds or [])
+                )
+            )
         )
     ]
 
@@ -908,24 +955,28 @@ def align_manifest_search_keys(
     entries: list[Any],
     baseline_rows: list[DownstreamRow],
 ) -> list[Any]:
-    """Prefer soft-label build_type/ecosystem when the LLM swaps them.
+    """Prefer soft-label build_type/ecosystem when the LLM swapped the key.
 
     ``maven`` and ``generic`` are legal on both fields. Soft-label marks
     bundled registry coordinates as ``ecosystem`` and exact builds as
-    ``build_type``. Restore that key for names still present in the baseline
-    so ACE searches the right bomq kind. Also copy ``source_component`` when
-    the agent left it blank.
+    ``build_type``. Rows whose key already matches a baseline key for the
+    same name keep their key — a name may legitimately carry several
+    registry rows (uv pypi + cargo, AEGIS-574). Rows with a foreign key
+    are rewritten to the first baseline key so ACE searches the right bomq
+    kind. Also copy ``source_component`` when the agent left it blank.
     """
-    by_name: dict[str, DownstreamRow] = {}
+    by_name: dict[str, list[DownstreamRow]] = {}
     for row in baseline_rows:
         if row.rhcos and not row.build_type and not row.ecosystem:
             continue
-        folded = row.name.casefold()
-        existing = by_name.get(folded)
-        if existing is None or (
-            existing.rhcos and not existing.build_type and not existing.ecosystem
-        ):
-            by_name[folded] = row
+        by_name.setdefault(row.name.casefold(), []).append(row)
+
+    def baseline_key(row: DownstreamRow) -> tuple[str, str] | None:
+        if row.build_type:
+            return ("build_type", row.build_type)
+        if row.ecosystem:
+            return ("ecosystem", row.ecosystem)
+        return None
 
     for entry in entries:
         if (
@@ -937,15 +988,24 @@ def align_manifest_search_keys(
         name = getattr(entry, "name", None)
         if not isinstance(name, str):
             continue
-        baseline = by_name.get(name.casefold())
-        if baseline is None:
+        rows = by_name.get(name.casefold())
+        if not rows:
             continue
-        if baseline.ecosystem:
-            entry.build_type = None
-            entry.ecosystem = baseline.ecosystem
-        elif baseline.build_type:
-            entry.ecosystem = None
-            entry.build_type = baseline.build_type
+        entry_key = _entry_search_key(entry)
+        baseline = next(
+            (row for row in rows if baseline_key(row) == entry_key),
+            None,
+        )
+        if baseline is None:
+            # No baseline row carries this key: realign the first baseline
+            # key (build_type/ecosystem swap fix).
+            baseline = rows[0]
+            if baseline.ecosystem:
+                entry.build_type = None
+                entry.ecosystem = baseline.ecosystem
+            elif baseline.build_type:
+                entry.ecosystem = None
+                entry.build_type = baseline.build_type
         if baseline.source_component and not getattr(entry, "source_component", None):
             entry.source_component = baseline.source_component
     return entries
@@ -1139,9 +1199,16 @@ def _label_candidates(
         )
 
     for seed in flaw_seeds:
-        if seed.casefold() in skipped:
-            continue
+        skipped_seed = seed.casefold() in skipped
         for hit in catalog.get(seed.casefold(), []):
+            # Short-seed names stay skipped as structural anchors, but their
+            # own exact registry hits stay seedable: ``uv`` beside
+            # ``github.com/astral-sh/uv`` seeds the pypi/cargo rows
+            # (AEGIS-574).
+            if skipped_seed and not _short_seed_registry_exempt(
+                hit.name, hit.type, flaw_seeds
+            ):
+                continue
             add(hit, "seed", seed, None)
 
     # Exact hits of reference-derived query names: visible, not keepers.
@@ -1679,22 +1746,70 @@ def _short_seed_names(seeds: list[str]) -> set[str]:
     return found
 
 
-def _classify(hits: list[CatalogHit], module_path: bool) -> tuple[str, str] | None:
-    """Pick build_type or ecosystem search key for a set of catalog hits."""
+def _short_seed_registry_exempt(
+    name: str,
+    hit_type: str | None,
+    seeds: list[str] | None,
+) -> bool:
+    """True when ``name`` is a bare registry package beside a path co-seed.
+
+    Flaw components may list a registry name together with its repository
+    path (``uv`` beside ``github.com/astral-sh/uv``). The bare name is
+    normally treated as shorthand of the path and suppressed, but on
+    language registries (pypi, cargo, gem, npm) the bare name IS the
+    package name: those catalog hits keep their own rows keyed by
+    ``source_component`` = the bare component seed (AEGIS-574).
+    Scoped-npm co-seeds (``xmldom`` beside ``@xmldom/xmldom``) and the
+    path-form ecosystems (golang, maven) are never exempt — the short
+    form is either a different package or an invalid coordinate.
+    """
+    if not seeds or not isinstance(hit_type, str):
+        return False
+    if hit_type.casefold() not in _BARE_REGISTRY_ECOSYSTEMS:
+        return False
+    seed_list = [seed for seed in seeds if isinstance(seed, str) and seed.strip()]
+    folded = name.casefold()
+    if folded not in {seed.casefold() for seed in seed_list}:
+        return False
+    owners = [
+        seed
+        for seed in seed_list
+        if seed.casefold() != folded
+        and seed.casefold().endswith(("/" + folded, "@" + folded))
+    ]
+    if not owners:
+        return False
+    return not any(owner.casefold().startswith("@") for owner in owners)
+
+
+def _classify(hits: list[CatalogHit], module_path: bool) -> list[tuple[str, str]]:
+    """Pick search keys for a set of catalog hits, in precedence order.
+
+    A name that is also an exact build stays a single ``build_type`` row
+    (rpm first, as before). Otherwise a name published to several
+    registries yields one ``ecosystem`` row per registry — ``uv`` on pypi
+    and cargo produces two downstream rows (AEGIS-574). ``generic`` alone
+    keeps its single fallback row. Module paths stay one best-ecosystem
+    row: one module, one row.
+    """
     types = {hit.type for hit in hits}
     if module_path:
         ecosystem = _best_ecosystem(types)
         if ecosystem:
-            return ("ecosystem", ecosystem)
+            return [("ecosystem", ecosystem)]
         if "rpm" in types:
-            return ("build_type", "rpm")
-        return None
+            return [("build_type", "rpm")]
+        return []
     if "rpm" in types:
-        return ("build_type", "rpm")
-    ecosystem = _best_ecosystem(types)
-    if ecosystem:
-        return ("ecosystem", ecosystem)
-    return None
+        return [("build_type", "rpm")]
+    keys = [
+        ("ecosystem", ecosystem)
+        for ecosystem in _LEGAL_ECOSYSTEMS
+        if ecosystem in types and ecosystem != "generic"
+    ]
+    if not keys and "generic" in types:
+        keys.append(("ecosystem", "generic"))
+    return keys
 
 
 def _best_ecosystem(types: set[str]) -> str | None:
@@ -1780,6 +1895,7 @@ def _build_downstream_rows(
 ) -> list[DownstreamRow]:
     """Build DownstreamRow list with source_component and RHCOS companions."""
     rows: list[DownstreamRow] = []
+    companions: set[str] = set()
     for item in planned:
         seed = item.get("source_component")
         if not isinstance(seed, str) or not seed.strip():
@@ -1790,7 +1906,10 @@ def _build_downstream_rows(
         else:
             row.ecosystem = item["value"]
         rows.append(row)
-        if item["name"].casefold() in rhcos_names:
+        folded_name = item["name"].casefold()
+        # One companion per name even when the name plans several rows.
+        if folded_name in rhcos_names and folded_name not in companions:
+            companions.add(folded_name)
             rows.append(
                 DownstreamRow(
                     name=item["name"],
@@ -2712,12 +2831,14 @@ def apply_usage_policy(
     entry_factory: Callable[..., Any] | None = None,
     flaw_seeds: list[str] | None = None,
 ) -> tuple[list[Any], str]:
-    """Keep names that run the buggy code; gate importer-only by build count.
+    """Keep rows that run the buggy code; gate importer-only by build count.
 
     Tool-confirmed ``runs_vulnerable_code`` names are restored for every
     caller role. Importer build-count drops apply only when ``caller_role``
     is ``product_feature``. RHCOS companions are kept alongside surviving
-    RPM rows and never overwrite them in the name map.
+    RPM rows and never overwrite them in the row map. Rows are identified
+    by (casefolded name, kind, value), so a name cataloged in several
+    registries keeps one row per ecosystem (uv pypi + cargo, AEGIS-574).
     """
     counts = _build_counts_from_candidates(candidates)
     catalog_by_name: dict[str, list[CatalogHit]] = {}
@@ -2739,7 +2860,10 @@ def apply_usage_policy(
     flaw_folded = {seed.casefold() for seed in flaw_list}
 
     # Separate RHCOS companions so they cannot overwrite RPM rows by name.
-    by_name: dict[str, Any] = {}
+    # Row identity is (casefolded name, kind, value): one name may carry
+    # several registry rows (uv on pypi and cargo, AEGIS-574) that must
+    # each survive filtering, while exact key duplicates still collapse.
+    by_key: dict[tuple[str, str, str], Any] = {}
     rhcos_by_name: dict[str, Any] = {}
     for entry in entries:
         name = getattr(entry, "name", None)
@@ -2749,7 +2873,26 @@ def apply_usage_policy(
         if _is_rhcos_only(entry):
             rhcos_by_name.setdefault(folded, entry)
             continue
-        by_name.setdefault(folded, entry)
+        key = _entry_search_key(entry)
+        if key is None:
+            continue
+        by_key.setdefault((folded, key[0], key[1]), entry)
+
+    def name_present(folded: str) -> bool:
+        """True when any surviving row key carries this name."""
+        return any(key[0] == folded for key in by_key)
+
+    def drop_name(folded: str) -> None:
+        """Remove every row key carrying this name."""
+        for key in [key for key in by_key if key[0] == folded]:
+            del by_key[key]
+
+    def first_entry(folded: str) -> Any | None:
+        """First surviving entry for this name, in insertion order."""
+        for key, entry in by_key.items():
+            if key[0] == folded:
+                return entry
+        return None
 
     seed_by_name: dict[str, str] = {}
     for hit in candidates:
@@ -2782,7 +2925,7 @@ def apply_usage_policy(
                 return seeds[0]
         from_entries = [
             seed
-            for entry in by_name.values()
+            for entry in by_key.values()
             if isinstance((seed := getattr(entry, "source_component", None)), str)
             and seed.strip()
             and (not flaw_folded or seed.casefold() in flaw_folded)
@@ -2796,16 +2939,16 @@ def apply_usage_policy(
     kept_importers: list[str] = []
 
     if gate_importers:
-        for folded in list(by_name):
+        for folded in list(dict.fromkeys(key[0] for key in by_key)):
             count = counts.get(folded)
             if folded in importers:
                 if count is not None and count >= IMPORTER_AFFECT_LIMIT:
                     omitted.append(
                         f"{display_names.get(folded, folded)} ({count} builds)"
                     )
-                    by_name.pop(folded, None)
+                    drop_name(folded)
                     continue
-                entry = by_name[folded]
+                entry = first_entry(folded)
                 kept_importers.append(
                     f"{getattr(entry, 'name', folded)}"
                     f" ({count if count is not None else 'unknown'} builds)"
@@ -2816,11 +2959,11 @@ def apply_usage_policy(
             # High-count name not classified as running the vulnerable code.
             if count is not None and count >= IMPORTER_AFFECT_LIMIT:
                 omitted.append(f"{display_names.get(folded, folded)} ({count} builds)")
-                by_name.pop(folded, None)
+                drop_name(folded)
 
     for name in runs_vulnerable_code:
         folded = name.casefold()
-        if folded in by_name:
+        if name_present(folded):
             continue
         hits = catalog_by_name.get(folded) or []
         if not hits and confirm_name is not None:
@@ -2834,19 +2977,22 @@ def apply_usage_policy(
                 display_names.setdefault(hit.name.casefold(), hit.name)
         if not hits:
             continue
-        entry = _manifest_entry_from_hits(
+        # One restored row per catalog search key (uv pypi + cargo, AEGIS-574).
+        for entry in _manifest_entries_from_hits(
             name,
             hits,
             factory,
             source_component=source_for(name),
-        )
-        if entry is not None:
-            by_name[folded] = entry
+        ):
+            key = _entry_search_key(entry)
+            if key is None:
+                continue
+            by_key.setdefault((folded, key[0], key[1]), entry)
 
     if gate_importers:
         for name in importer_only:
             folded = name.casefold()
-            if folded in by_name or folded in runs:
+            if name_present(folded) or folded in runs:
                 continue
             count = counts.get(folded)
             if count is not None and count >= IMPORTER_AFFECT_LIMIT:
@@ -2855,19 +3001,25 @@ def apply_usage_policy(
             hits = catalog_by_name.get(folded) or []
             if not hits:
                 continue
-            entry = _manifest_entry_from_hits(
+            restored_importer = None
+            for entry in _manifest_entries_from_hits(
                 name,
                 hits,
                 factory,
                 source_component=source_for(name),
-            )
-            if entry is None:
-                continue
-            by_name[folded] = entry
-            kept_importers.append(
-                f"{getattr(entry, 'name', name)}"
-                f" ({count if count is not None else 'unknown'} builds)"
-            )
+            ):
+                key = _entry_search_key(entry)
+                if key is None:
+                    continue
+                identity = (folded, key[0], key[1])
+                by_key.setdefault(identity, entry)
+                if restored_importer is None:
+                    restored_importer = by_key[identity]
+            if restored_importer is not None:
+                kept_importers.append(
+                    f"{getattr(restored_importer, 'name', name)}"
+                    f" ({count if count is not None else 'unknown'} builds)"
+                )
 
     note_parts: list[str] = []
     if omitted:
@@ -2886,29 +3038,39 @@ def apply_usage_policy(
         explanation = f"{explanation.rstrip()} {note}".strip() if explanation else note
 
     # Preserve relative order of surviving original entries, then additions.
-    # Re-attach RHCOS companions only when the RPM row for that name survived.
+    # Re-attach each RHCOS companion after the first surviving row for that
+    # name, once per name.
     ordered: list[Any] = []
-    seen: set[str] = set()
+    seen: set[tuple[str, str, str]] = set()
+    companions_done: set[str] = set()
+
+    def append_with_companion(entry: Any) -> None:
+        ordered.append(entry)
+        name = getattr(entry, "name", None)
+        folded = name.casefold() if isinstance(name, str) else ""
+        companion = rhcos_by_name.get(folded)
+        if companion is not None and folded not in companions_done:
+            companions_done.add(folded)
+            ordered.append(companion)
+
     for entry in entries:
         name = getattr(entry, "name", None)
         if not isinstance(name, str):
             continue
-        folded = name.casefold()
         if _is_rhcos_only(entry):
             continue
-        if folded in by_name and folded not in seen:
-            ordered.append(by_name[folded])
-            seen.add(folded)
-            companion = rhcos_by_name.get(folded)
-            if companion is not None:
-                ordered.append(companion)
-    for folded, entry in by_name.items():
-        if folded not in seen:
-            ordered.append(entry)
-            seen.add(folded)
-            companion = rhcos_by_name.get(folded)
-            if companion is not None:
-                ordered.append(companion)
+        folded = name.casefold()
+        key = _entry_search_key(entry)
+        if key is None:
+            continue
+        identity = (folded, key[0], key[1])
+        if identity in by_key and identity not in seen:
+            seen.add(identity)
+            append_with_companion(by_key[identity])
+    for identity, entry in by_key.items():
+        if identity not in seen:
+            seen.add(identity)
+            append_with_companion(entry)
     return ordered, explanation
 
 
@@ -2931,29 +3093,46 @@ def _default_manifest_entry(**kwargs: Any) -> Any:
     return ManifestComponentEntry(**kwargs)
 
 
-def _manifest_entry_from_hits(
+def _entry_search_key(entry: Any) -> tuple[str, str] | None:
+    """(kind, value) search key set on a manifest entry, or None."""
+    build_type = getattr(entry, "build_type", None)
+    if isinstance(build_type, str) and build_type:
+        return ("build_type", build_type)
+    ecosystem = getattr(entry, "ecosystem", None)
+    if isinstance(ecosystem, str) and ecosystem:
+        return ("ecosystem", ecosystem)
+    rhcos = getattr(entry, "rhcos", None)
+    if isinstance(rhcos, str) and rhcos:
+        return ("rhcos", rhcos)
+    return None
+
+
+def _manifest_entries_from_hits(
     name: str,
     hits: list[CatalogHit],
     factory: Callable[..., Any],
     *,
     source_component: str | None = None,
-) -> Any | None:
-    """Build a ManifestComponentEntry from catalog hits, or None if unclassifiable."""
+) -> list[Any]:
+    """Build ManifestComponentEntry rows from catalog hits, one per search key.
+
+    A name cataloged in several registries yields several rows
+    (uv on pypi and cargo, AEGIS-574); unclassifiable hits yield none.
+    """
     if not isinstance(source_component, str) or not source_component.strip():
-        return None
-    classified = _classify(hits, _is_module_path(name))
-    if classified is None:
-        return None
-    kind, value = classified
-    kwargs: dict[str, Any] = {
-        "name": name,
-        "source_component": source_component,
-    }
-    if kind == "build_type":
-        kwargs["build_type"] = value
-    else:
-        kwargs["ecosystem"] = value
-    return factory(**kwargs)
+        return []
+    entries: list[Any] = []
+    for kind, value in _classify(hits, _is_module_path(name)):
+        kwargs: dict[str, Any] = {
+            "name": name,
+            "source_component": source_component,
+        }
+        if kind == "build_type":
+            kwargs["build_type"] = value
+        else:
+            kwargs["ecosystem"] = value
+        entries.append(factory(**kwargs))
+    return entries
 
 
 def query_anitya_projects(

@@ -102,6 +102,10 @@ KNOWN_FAILURES: dict[str, dict] = {
 
 BUILD_TYPES = {"rpm", "container", "maven", "generic"}
 ECOSYSTEMS = {"cargo", "gem", "golang", "maven", "npm", "pypi", "generic"}
+# Registries whose package name is the bare name: same-name rows for
+# several of these are parallel components, not conflicts (uv on pypi and
+# cargo). Mirrors _BARE_REGISTRY_ECOSYSTEMS in aegis_ai.features.cve.downstream.
+BARE_REGISTRY_ECOSYSTEMS = {"pypi", "cargo", "gem", "npm"}
 
 
 def load_goldens() -> dict[str, dict[str, Any]]:
@@ -481,14 +485,18 @@ def score_manifest(
     name are ignored. Names listed in ``allow_extra_names`` are also ignored
     (Anitya same-upstream packages that are not clear rebuilds). Allowed
     extras must still carry a ``source_component`` in the golden flaw seeds.
-    Subpackages and lookalike substring hits score 0. Other extras score 0.
+    name. Agreeing same-name duplicates still match. Same-name rows with
+    another bare-registry key are parallel rows, not conflicts: a golden
+    may require the same name once per registry (uv on pypi and cargo,
+    AEGIS-574). Any other same-name duplicate — no legal key, ecosystem
+    rpm, conflicting build_type mix — makes the required row score 0,
+    as do subpackage and lookalike substring hits. Other extras score 0.
     A required row counts only when its build_type or ecosystem matches
     exactly, and when ``source_component`` is set on the golden row it must
     match exactly. Sibling ``ranges`` are scored separately by
     ``ManifestRangesEvaluator``. ``require_full_path`` rejects a produced name
     that is only the final path segment of a required Go, Maven, or scoped-npm
-    name. Agreeing same-name duplicates still match; a correct row plus a
-    conflicting same-name duplicate scores 0.
+    name.
     """
     required = list(golden.get("required") or [])
     allow_extra = bool(golden.get("allow_extra_same_project"))
@@ -553,11 +561,20 @@ def score_manifest(
             row
             for row in same_name
             if row not in hits
-            # RHCOS companions share the name but are not conflicting duplicates.
+            # RHCOS companions share the name but are not conflicting
+            # duplicates, and neither are parallel registry rows for the
+            # same bare name (uv on pypi and cargo, AEGIS-574). Only an
+            # illegal key (both keys set, ecosystem rpm, no key) or a
+            # build_type/generic mix still conflicts.
             and not (
                 _norm(row.get("rhcos"))
                 and not _norm(row.get("build_type"))
                 and not _norm(row.get("ecosystem"))
+            )
+            and not (
+                (_row_key := _primary_key(row)) is not None
+                and _row_key[0] == "ecosystem"
+                and _row_key[1] in BARE_REGISTRY_ECOSYSTEMS
             )
         ]
         if hits and conflicts:
@@ -819,7 +836,9 @@ def test_goldens_match_locked_sample():
             assert "build_type" in row or "ecosystem" in row
             assert not ("build_type" in row and "ecosystem" in row)
             assert row.get("source_component") == seed, (cve_id, row)
-            names.append(_norm(row["name"]))
+            # Same name may appear once per distinct search key (uv on pypi
+            # and cargo, AEGIS-574).
+            names.append((_norm(row["name"]), _primary_key(row)))
         assert len(names) == len(set(names)), cve_id
         if golden["require_full_path"] and required:
             assert any("/" in row["name"] for row in required), cve_id
@@ -1058,6 +1077,50 @@ def test_score_rhcos_companion_is_not_a_conflict():
         [
             {"name": "nginx", "build_type": "rpm"},
             {"name": "nginx", "rhcos": "rpm"},
+        ],
+    )
+    assert score == 1.0
+    assert reason is None
+
+
+def test_score_parallel_registry_rows_are_not_conflicts():
+    """Same-name rows on other registries are parallel components, not dupes.
+
+    A golden may require one row per registry (uv on pypi and cargo,
+    AEGIS-574); a produced row for the sibling registry must neither zero
+    the required row nor count against the name Jaccard.
+    """
+    golden = {
+        "seed": "uv",
+        "required": [
+            {"name": "uv", "ecosystem": "pypi"},
+            {"name": "uv", "ecosystem": "cargo"},
+        ],
+        "allow_extra_same_project": False,
+        "require_full_path": False,
+    }
+    score, reason = score_manifest(
+        golden,
+        [
+            {"name": "uv", "ecosystem": "pypi", "source_component": "uv"},
+            {"name": "uv", "ecosystem": "cargo", "source_component": "uv"},
+        ],
+    )
+    assert score == 1.0
+    assert reason is None
+
+    # Golden asks for pypi only; a produced cargo row is a parallel row.
+    single = {
+        "seed": "uv",
+        "required": [{"name": "uv", "ecosystem": "pypi"}],
+        "allow_extra_same_project": False,
+        "require_full_path": False,
+    }
+    score, reason = score_manifest(
+        single,
+        [
+            {"name": "uv", "ecosystem": "pypi", "source_component": "uv"},
+            {"name": "uv", "ecosystem": "cargo", "source_component": "uv"},
         ],
     )
     assert score == 1.0
