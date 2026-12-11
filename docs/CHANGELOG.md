@@ -5,6 +5,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [Unreleased]
+
+### Fixed
+- fixed `suggest-manifest-components-and-ranges` filtering out pypi and cargo components for a name published to both registries (CVE-2026-149508 `uv`): rows are now keyed by name plus search key so one row per registry survives, and a bare registry component seed beside a repository-path seed (`uv` + `github.com/astral-sh/uv`) is no longer suppressed as shorthand [\[AEGIS-574\]](https://redhat.atlassian.net/browse/AEGIS-574)
+
+
 ## [0.12.2] - 2026-12-10
 
 ### Changed
