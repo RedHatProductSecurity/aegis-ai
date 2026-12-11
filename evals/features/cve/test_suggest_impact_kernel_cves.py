@@ -48,6 +48,16 @@ SEVERITY_RANK = {"CRITICAL": 0, "IMPORTANT": 1, "MODERATE": 2, "LOW": 3, "NONE":
 # per evaluation case exclusion of fields in OSIDB flaw data
 OSIDB_FIELD_MASKS: dict[str, list[str]] = {
     "CVE-2026-98432": ["cvss_scores", "references"],
+    "CVE-2026-99312": [
+        "cvss_scores",
+        "cwe_id",
+        "description",
+        "impact",
+        "mitigation",
+        "references",
+        "statement",
+        "title",
+    ],
 }
 
 # per evaluation case disabling of tools
