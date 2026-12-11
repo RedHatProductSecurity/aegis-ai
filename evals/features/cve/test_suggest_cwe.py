@@ -8,17 +8,20 @@ from aegis_ai.agents import rh_feature_agent
 from aegis_ai.data_models import CVEID
 from aegis_ai.features.cve import SuggestCWE, SuggestCWEModel
 from evals.features.common import (
+    build_case_overrides,
     common_feature_evals,
     create_llm_judge,
+    get_case_exec_kwargs,
     reflect_confidence,
     run_evaluation,
 )
 
 
 class SuggestCweCase(Case):
-    def __init__(self, cve_id, cwe_list, **kwargs):
+    def __init__(self, cve_id, cwe_list, *, mask_osidb_fields=None, **kwargs):
         """cve_id given as CVE-YYYY-NUM is the flaw we query CWE for.  cwe_list
         is the list of acceptable CWEs, the most preferred one comes first"""
+        self._extra_exclude_osidb_fields = mask_osidb_fields or []
         super().__init__(
             name=f"suggest-cwe-for-{cve_id}",
             inputs=cve_id,
@@ -63,11 +66,19 @@ class SuggestCweEvaluator(Evaluator[str, SuggestCWEModel]):
         return EvaluationReason(value=score, reason=reason)
 
 
-async def suggest_cwe(cve_id: CVEID) -> SuggestCWEModel:
-    """use rh_feature_agent to suggest CWE(s) for the given CVE"""
-    feature = SuggestCWE(rh_feature_agent)
-    result = await feature.exec(cve_id)
-    return result.output
+# per evaluation case exclusion of fields in OSIDB flaw data
+OSIDB_FIELD_MASKS: dict[str, list[str]] = {
+    "CVE-2026-99312": [
+        "cvss_scores",
+        "cwe_id",
+        "description",
+        "impact",
+        "mitigation",
+        "references",
+        "statement",
+        "title",
+    ],
+}
 
 
 # evaluation cases
@@ -1028,7 +1039,25 @@ cases = [
         cve_id="CVE-2026-40223",
         cwe_list=["CWE-617"],
     ),
+    SuggestCweCase(
+        cve_id="CVE-2026-99312",
+        cwe_list=["CWE-825"],
+        mask_osidb_fields=OSIDB_FIELD_MASKS.get("CVE-2026-99312"),
+        metadata={
+            "known_to_fail_evaluators": ["SuggestCweEvaluator"]
+        },  # works reliably with gemini-3.8-flash but not with gemini-3.6-flash
+    ),
 ]
+
+_case_overrides = build_case_overrides(cases)
+
+
+async def suggest_cwe(cve_id: CVEID) -> SuggestCWEModel:
+    """use rh_feature_agent to suggest CWE(s) for the given CVE"""
+    feature = SuggestCWE(rh_feature_agent)
+    result = await feature.exec(cve_id, **get_case_exec_kwargs(_case_overrides, cve_id))
+    return result.output
+
 
 # evaluators
 evals = common_feature_evals + [
