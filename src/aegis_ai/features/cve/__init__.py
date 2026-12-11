@@ -602,13 +602,20 @@ class SuggestImpact(Feature):
 class SuggestCWE(Feature):
     """Based on current CVE information and context assert CWE(s)."""
 
-    async def exec(self, cve_id: CVEID, static_context: Any = None):
+    async def exec(
+        self,
+        cve_id: CVEID,
+        static_context: Any = None,
+        *,
+        extra_exclude_osidb_fields: list[str] | None = None,
+    ):
         """Suggest CWE identifiers for a CVE from available flaw context."""
         exclude = ["cwe_id"]
         deps = feature_deps(
             cve_id=str(cve_id),
             exclude_osidb_fields=exclude,
             static_context=static_context,
+            extra_exclude_osidb_fields=extra_exclude_osidb_fields or [],
         )
 
         prompt = AegisPrompt(
