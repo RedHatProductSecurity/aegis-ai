@@ -323,7 +323,7 @@ spec:
         image: quay.io/konflux-ci/build-trusted-artifacts:latest@sha256:0485a8b325f81be0f4d0403d44d0d8a8c38f6adb375d441e5280922892387945
         args: [use, $(params.SOURCE_ARTIFACT)=/var/workdir/source]
       - name: git-tags-to-image-labels
-        image: registry.fedoraproject.org/fedora-toolbox:latest@sha256:eb8303db0b4f1f51f681fdf0ea18b1f9d53a93f4ad5a4d7bd05a51d3b3f8c45b
+        image: registry.fedoraproject.org/fedora-toolbox:latest@sha256:65571ee6e3ae2dbd216cb9ddf19fcded9f7faedd3380d8b43e54820818577290
         workingDir: /var/workdir/source
         env:
         - name: APPLY_GIT_TAG_LABELS
