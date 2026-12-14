@@ -378,7 +378,8 @@ async def flaw_tool(ctx: RunContext[feature_deps], input: OSIDBToolInput) -> CVE
         }
 
     # exclude CVE fields according to feature_deps
-    return cve_exclude_fields(cve, ctx.deps.exclude_osidb_fields)
+    exclude = ctx.deps.exclude_osidb_fields + ctx.deps.extra_exclude_osidb_fields
+    return cve_exclude_fields(cve, exclude)
 
 
 @Tool
