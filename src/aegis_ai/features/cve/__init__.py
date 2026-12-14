@@ -69,12 +69,24 @@ def _build_cve_input(
     exclude_fields: list[str] | None = None,
 ) -> CVEFeatureInput:
     """Build CVEFeatureInput from static context or an OSIDB retrieval."""
+    excluded = {
+        f.replace("cve_description", "description") for f in (exclude_fields or [])
+    }
+
     if isinstance(static_context, dict):
-        desc = (
-            static_context.get("comment_zero")
-            or static_context.get("cve_description")
-            or static_context.get("description")
-        )
+        # Pick the first unmasked description source (priority: comment_zero,
+        # cve_description/description).  Previous code copied comment_zero
+        # into description before applying exclusions, leaking masked text.
+        desc_sources = [
+            ("comment_zero", static_context.get("comment_zero")),
+            (
+                "description",
+                static_context.get("cve_description")
+                or static_context.get("description"),
+            ),
+        ]
+        desc = next((v for key, v in desc_sources if v and key not in excluded), None)
+
         inp = CVEFeatureInput(
             cve_id=cve_id,
             title=static_context.get("title"),
@@ -94,10 +106,9 @@ def _build_cve_input(
     else:
         inp = CVEFeatureInput(cve_id=cve_id)
 
-    if exclude_fields:
+    if excluded:
         updates: dict[str, Any] = {}
-        for field_name in exclude_fields:
-            normalized = field_name.replace("cve_description", "description")
+        for normalized in excluded:
             if normalized == "all_cvss_scores":
                 updates["cvss_scores"] = None
             elif normalized == "rh_cvss_score":
