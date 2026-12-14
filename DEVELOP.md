@@ -11,6 +11,68 @@ Developers should squash fix-up commits before requesting a review.  Fix-up comm
 
 Each commit in a pull request must pass `make all` on its own.  CI checks every commit individually and will fail on the first one that breaks.  If CI fails on an intermediate commit, use `git rebase -i` to fix it up before requesting a review.
 
+## Commit Messages
+
+Each commit message consists of a **summary line** and an optional **description**, separated by a blank line.
+
+### Summary Line
+
+Use [Conventional Commits](https://www.conventionalcommits.org/) format:
+
+```
+<type>(<scope>): <short description>
+```
+
+Common types: `fix`, `feat`, `refactor`, `chore`, `ci`, `cleanup`.  The scope is optional and identifies the subsystem being changed, e.g. `evals`, `osidb-bot`, `cwe`.
+
+Keep the summary line short (ideally under 72 characters) and use the imperative mood ("add X" not "added X").  When the commit changes program behavior, use `fix:` or `feat:` — not `refactor:`.  Reserve `refactor:` and `cleanup:` for commits that do not change behavior.
+
+### Description
+
+The description should explain **why** the changes are made, which problem they are fixing, and how one can verify that the updated code works as expected.  Do not describe which files were modified and how because that is obvious from the commit diff.
+
+### Referencing Trackers
+
+Refer to Jira work items and GitHub issues/PRs using full URLs.  Using bare Jira keys and IDs of GitHub issues/PRs is not optimal for long-living projects because it assumes that a single tracking system is used for the whole lifetime of the project and that the keys are unique.
+
+Place tracker references at the end of the commit message as `Related:` trailers:
+
+```
+Related: https://redhat.atlassian.net/browse/AEGIS-123
+Related: https://github.com/RedHatProductSecurity/aegis-ai/pull/456
+```
+
+Do not use Jira/GitHub references as a substitution for technical information that is needed to understand the changes in the commit.  Jira/GitHub projects disappear over time and there is no guarantee that the referenced Jira/GitHub content will be available in the future.
+
+### Example
+
+````
+fix(toolsets): defer cache directory creation to first use
+
+Both `cisakev` and `cwe` toolsets create their cache directories at
+module import time via `cache_dir.mkdir()`. This crashes the entire
+application with `PermissionError` when the cache parent directory
+is not writable — even if the tool is never used.
+
+Move the `mkdir` calls into the methods that actually write to the
+cache: `CISAClient.get_full_catalog()` and `CWEManager.initialize()`.
+
+This fixes the following traceback on Aegis startup when the
+`${XDG_CACHE_HOME}/aegis_ai` directory is not writable:
+```
++ uv run aegis osidb-bot --state-file=/opt/app-data/state.json
+Traceback (most recent call last):
+  ...
+  File ".../cisakev/__init__.py", line 25, in <module>
+    cache_dir.mkdir(parents=True, exist_ok=True)
+PermissionError: [Errno 13] Permission denied: '/tmp/aegis_ai/cisakev'
+```
+
+Related: https://redhat.atlassian.net/browse/AEGIS-536
+````
+
+-----
+
 ## Architecture
 
 Aegis uses Large Language Models (LLMs) to perform advanced security analysis and operations. Its architecture is built on four key principles:
