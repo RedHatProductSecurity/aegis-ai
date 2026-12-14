@@ -108,18 +108,26 @@ def _build_cve_input(
 
     if excluded:
         updates: dict[str, Any] = {}
+        # Apply full-field exclusions first so partial filters don't overwrite them.
         for normalized in excluded:
             if normalized == "all_cvss_scores":
                 updates["cvss_scores"] = None
-            elif normalized == "rh_cvss_score":
-                if inp.cvss_scores is not None:
-                    updates["cvss_scores"] = [
-                        s
-                        for s in inp.cvss_scores
-                        if not (isinstance(s, dict) and s.get("issuer") == "RH")
-                    ]
-            elif normalized in CVEFeatureInput.model_fields:
+            elif (
+                normalized not in ("rh_cvss_score",)
+                and normalized in CVEFeatureInput.model_fields
+            ):
                 updates[normalized] = None
+        # Partial filter: keep non-RH scores only when the full field is not already excluded.
+        if (
+            "rh_cvss_score" in excluded
+            and "cvss_scores" not in updates
+            and inp.cvss_scores is not None
+        ):
+            updates["cvss_scores"] = [
+                s
+                for s in inp.cvss_scores
+                if not (isinstance(s, dict) and s.get("issuer") == "RH")
+            ]
         if updates:
             inp = inp.model_copy(update=updates)
 
