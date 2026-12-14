@@ -801,7 +801,7 @@ spec:
                 - name: AEGIS_LLM_MODEL
                   value: "gemini-3.6-flash"
                 - name: AEGIS_LLM_MAX_JOBS
-                  value: "8"
+                  value: "16"
                 # only a few evaluation cases timed out occasionally with the default 200s timeout
                 - name: AEGIS_LLM_TIMEOUT_SECS
                   value: "300"
