@@ -395,9 +395,6 @@ class CWEManager:
                 ti = vocab[tok]
                 counts[ti] = counts.get(ti, 0) + 1
 
-        if not counts:
-            return []
-
         q_vec = np.zeros(self._idf_vector.shape[0], dtype=np.float32)
         for ti, cnt in counts.items():
             q_vec[ti] = 1.0 + log(cnt)
