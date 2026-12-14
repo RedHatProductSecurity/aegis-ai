@@ -554,7 +554,9 @@ class SuggestImpact(Feature):
             rules=self._RULES_BASE + RULES_KERNEL_ADDENDUM
             if is_kernel
             else self._RULES_BASE,
-            context=_build_cve_input(cve_id, static_context, exclude),
+            context=_build_cve_input(
+                cve_id, static_context, exclude + (extra_exclude_osidb_fields or [])
+            ),
             output_schema=output_schema,
         )
 
@@ -645,7 +647,9 @@ class SuggestCWE(Feature):
                 - explanation: 1–2 sentences connecting CVE details to the CWE.
                 - confidence: [0.00..1.00].
             """,
-            context=_build_cve_input(cve_id, static_context, exclude),
+            context=_build_cve_input(
+                cve_id, static_context, exclude + (extra_exclude_osidb_fields or [])
+            ),
             output_schema=SuggestCWEModel.model_json_schema(),
         )
 
