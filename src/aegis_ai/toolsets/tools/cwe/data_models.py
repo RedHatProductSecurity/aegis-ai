@@ -77,3 +77,8 @@ class CWE(BaseToolOutput):
         le=1.0,
         description="Similarity search score",
     )
+
+    hint: str | None = Field(
+        default=None,
+        description="Optional keyword-match hint explaining why this CWE was boosted in search results.",
+    )

@@ -436,11 +436,13 @@ class CWEManager:
             cwe_details = self._definitions.get(cwe_id)
             if cwe_details and not cwe_details["disallowed"]:
                 logger.debug(f"Matched on allowed {cwe_id} with score: {score:.4f}")
-                overrides: dict = {}
-                if idx in hints:
-                    overrides["name"] = f"{cwe_details['name']} — {hints[idx]}"
                 results.append(
-                    CWE(cwe_id=cwe_id, score=min(score, 1.0), **{**cwe_details, **overrides})
+                    CWE(
+                        cwe_id=cwe_id,
+                        score=min(score, 1.0),
+                        hint=hints.get(idx),
+                        **cwe_details,
+                    )
                 )
         return results
 
