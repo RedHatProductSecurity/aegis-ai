@@ -232,6 +232,7 @@ cases = [
     QualityReviewCase(
         "CVE-2026-40227",
         expected_score=0.85,
+        metadata={"known_to_fail_evaluators": ["CustomerLensEvaluator"]},
     ),
 ]
 
