@@ -8,6 +8,7 @@ import asyncio
 import json
 import logging
 import os
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
@@ -418,6 +419,32 @@ def _map_feature_error(exc: Exception, feature_name: str) -> FeatureError:
     )
 
 
+async def _exec_feature_response(
+    run: Callable[[], Awaitable[Any]], *, label: str, detail: bool = False
+) -> Any:
+    """Run a feature exec call and map its failures to HTTP error codes."""
+    try:
+        result = await run()
+        if detail:
+            return result
+        return result.output
+    except OSIDBFlawNotFoundError as e:
+        raise HTTPException(
+            status_code=404,
+            detail=f"No flaw data found in OSIDB for {e.cve_id}.",
+        )
+    except OSIDBUnauthorizedError as e:
+        raise HTTPException(status_code=401, detail=str(e))
+    except OSIDBAuthError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    except Exception as e:
+        log_exception_safely(e, f"Error executing {label}")
+        raise HTTPException(
+            status_code=500,
+            detail=f"An internal error occurred while executing {label}.",
+        )
+
+
 @app.get(
     f"/api/{AEGIS_REST_API_VERSION}/analysis/cve",
     response_class=JSONResponse,
@@ -436,27 +463,11 @@ async def cve_analysis(feature: CVEFeatureName, cve_id: CVEID, detail: bool = Fa
         log_exception_safely(e, msg)
         raise HTTPException(status_code=422, detail=msg)
 
-    try:
-        feature_instance = FeatureClass(agent=llm_agent)
-        result = await feature_instance.exec(validated_input)
-        if detail:
-            return result
-        return result.output
-    except OSIDBFlawNotFoundError as e:
-        raise HTTPException(
-            status_code=404,
-            detail=f"No flaw data found in OSIDB for {e.cve_id}.",
-        )
-    except OSIDBUnauthorizedError as e:
-        raise HTTPException(status_code=401, detail=str(e))
-    except OSIDBAuthError as e:
-        raise HTTPException(status_code=503, detail=str(e))
-    except Exception as e:
-        log_exception_safely(e, f"Error executing CVE feature '{feature_name}'")
-        raise HTTPException(
-            status_code=500,
-            detail=f"An internal error occurred while executing CVE feature '{feature_name}'.",
-        )
+    return await _exec_feature_response(
+        lambda: FeatureClass(agent=llm_agent).exec(validated_input),
+        label=f"CVE feature '{feature_name}'",
+        detail=detail,
+    )
 
 
 @app.post(
@@ -561,27 +572,13 @@ async def cve_analysis_with_body(
         agent=selected_agent,
     )
 
-    try:
-        feature_instance = FeatureClass(agent=selected_agent)
-        result = await feature_instance.exec(cve_id, static_context=validated_input)
-        if detail:
-            return result
-        return result.output
-    except OSIDBFlawNotFoundError as e:
-        raise HTTPException(
-            status_code=404,
-            detail=f"No flaw data found in OSIDB for {e.cve_id}.",
-        )
-    except OSIDBUnauthorizedError as e:
-        raise HTTPException(status_code=401, detail=str(e))
-    except OSIDBAuthError as e:
-        raise HTTPException(status_code=503, detail=str(e))
-    except Exception as e:
-        log_exception_safely(e, f"Error executing CVE feature '{feature_name}'")
-        raise HTTPException(
-            status_code=500,
-            detail=f"An internal error occurred while executing CVE feature '{feature_name}'.",
-        )
+    return await _exec_feature_response(
+        lambda: FeatureClass(agent=selected_agent).exec(
+            cve_id, static_context=validated_input
+        ),
+        label=f"CVE feature '{feature_name}'",
+        detail=detail,
+    )
 
 
 component_feature_registry: dict[str, type] = {
@@ -610,27 +607,11 @@ async def component_analysis(
 
     FeatureClass = component_feature_registry[feature_name]
 
-    try:
-        feature_instance = FeatureClass(agent=llm_agent)
-        result = await feature_instance.exec(component_name)
-        if detail:
-            return result
-        return result.output
-    except OSIDBFlawNotFoundError as e:
-        raise HTTPException(
-            status_code=404,
-            detail=f"No flaw data found in OSIDB for {e.cve_id}.",
-        )
-    except OSIDBUnauthorizedError as e:
-        raise HTTPException(status_code=401, detail=str(e))
-    except OSIDBAuthError as e:
-        raise HTTPException(status_code=503, detail=str(e))
-    except Exception as e:
-        log_exception_safely(e, f"Error executing Component feature '{feature_name}'")
-        raise HTTPException(
-            status_code=500,
-            detail=f"An internal error occurred while executing Component feature '{feature_name}'.",
-        )
+    return await _exec_feature_response(
+        lambda: FeatureClass(agent=llm_agent).exec(component_name),
+        label=f"Component feature '{feature_name}'",
+        detail=detail,
+    )
 
 
 @app.get(
