@@ -114,11 +114,6 @@ class FeedbackSchema:
         """Get list of field names in order."""
         return self.FIELDS
 
-    @property
-    def csv_headers(self) -> list[str]:
-        """Get CSV header names (same as field names)."""
-        return self.FIELDS
-
     def validate_parsed_log(self, parsed_data: dict[str, str] | None) -> bool:
         """
         Validate that parsed log data contains exactly the schema fields with non-None values.
@@ -142,42 +137,6 @@ class FeedbackSchema:
         # Check that all values are strings (not None)
         # CSV reader returns None for missing columns
         return all(v is not None for v in parsed_data.values())
-
-    def validate_csv_headers(self, csv_headers: list[str]) -> bool:
-        """
-        Validate that CSV headers match the schema exactly.
-
-        Args:
-            csv_headers: List of CSV header names
-
-        Returns:
-            True if valid, False otherwise
-        """
-        return csv_headers == self.FIELDS
-
-    def get_field_description(self, field_name: str) -> str | None:
-        """
-        Get description for a field.
-
-        Args:
-            field_name: Name of the field
-
-        Returns:
-            Description string or None if field not found
-        """
-        descriptions = {
-            "datetime": "Timestamp with millisecond precision (YYYY-MM-DD HH:MM:SS.mmm)",
-            "feature": "Feature name (e.g., suggest-impact, suggest-cwe)",
-            "cve_id": "CVE identifier (e.g., CVE-2025-23395)",
-            "email": "User email address",
-            "actual": "Actual value returned by the system",
-            "expected": "Expected value provided by the user",
-            "request_time": "Timestamp of the original request",
-            "accept": "Whether the user accepted the result (True/False)",
-            "rejection_comment": "Comment provided by the user when rejecting the result",
-            "version": "AEGIS version at time of feedback submission",
-        }
-        return descriptions.get(field_name)
 
 
 # Singleton instance
@@ -235,11 +194,6 @@ class ProgrammaticFeedbackSchema:
         """Get list of field names in order."""
         return self.FIELDS
 
-    @property
-    def csv_headers(self) -> list[str]:
-        """Get CSV header names (same as field names)."""
-        return self.FIELDS
-
     def validate_parsed_log(self, parsed_data: dict[str, str] | None) -> bool:
         """
         Validate that parsed log data contains required schema fields.
@@ -280,61 +234,6 @@ class ProgrammaticFeedbackSchema:
 
 # Singleton instance
 PROGRAMMATIC_FEEDBACK_SCHEMA = ProgrammaticFeedbackSchema()
-
-
-def validate_log_parser_output(parsed_data: dict[str, str] | None) -> bool:
-    """
-    Convenience function to validate parsed log data.
-
-    Args:
-        parsed_data: Dictionary from parse_log_line()
-
-    Returns:
-        True if valid, raises AssertionError otherwise
-    """
-    is_valid = FEEDBACK_SCHEMA.validate_parsed_log(parsed_data)
-
-    if not is_valid:
-        if parsed_data is None:
-            raise AssertionError("Parsed data is None")
-
-        parsed_fields = set(parsed_data.keys())
-        schema_fields = set(FEEDBACK_SCHEMA.FIELDS)
-
-        missing = schema_fields - parsed_fields
-        extra = parsed_fields - schema_fields
-
-        error_msg = []
-        if missing:
-            error_msg.append(f"Missing fields: {sorted(missing)}")
-        if extra:
-            error_msg.append(f"Extra fields: {sorted(extra)}")
-
-        raise AssertionError(
-            f"Parsed log data does not match schema. {' '.join(error_msg)}"
-        )
-
-    return True
-
-
-def validate_csv_headers(csv_headers: list[str]) -> bool:
-    """
-    Convenience function to validate CSV headers.
-
-    Args:
-        csv_headers: List of CSV header names
-
-    Returns:
-        True if valid, raises AssertionError otherwise
-    """
-    is_valid = FEEDBACK_SCHEMA.validate_csv_headers(csv_headers)
-
-    if not is_valid:
-        raise AssertionError(
-            f"CSV headers {csv_headers} do not match schema {FEEDBACK_SCHEMA.FIELDS}"
-        )
-
-    return True
 
 
 class BotFeatureKPI(BaseModel):
