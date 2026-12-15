@@ -37,11 +37,10 @@ CSV_OUTPUT_PATH = SCRIPT_DIR / "eval-kernel-cves.csv"
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from evals.utils.kernel_eval_ground_truth import normalize_impact, pick_best_cvss3
 from evals.utils.osidb_cache import read_cache_json
 
 OSIDB_BASE = "https://osidb.prodsec.redhat.com/osidb/api/v2/flaws"
-
-CVSS_ISSUER_PRIORITY = ["RH", "NIST", "CVEORG", "OSV", "CISA"]
 
 CVE_RE = re.compile(r"^(CVE-\d{4}-\d{4,7})")
 
@@ -125,60 +124,6 @@ def _fetch_flaw(
     return _query_osidb(cve_id)
 
 
-def _pick_best_cvss3(cvss_scores: list[dict]) -> tuple[float | None, str]:
-    """Select the best CVSS 3.x score and vector, preferring RH's assessment.
-
-    Returns (score, vector) where score is None and vector "" if unavailable.
-    """
-    best_score: float | None = None
-    best_vector = ""
-    best_priority = len(CVSS_ISSUER_PRIORITY) + 1
-
-    for entry in cvss_scores:
-        vector = entry.get("vector", "")
-        issuer = entry.get("issuer", "")
-        if not vector or "CVSS:3" not in vector:
-            continue
-
-        try:
-            priority = CVSS_ISSUER_PRIORITY.index(issuer)
-        except ValueError:
-            priority = len(CVSS_ISSUER_PRIORITY)
-
-        if priority >= best_priority:
-            continue
-
-        score = entry.get("score")
-        if score is not None:
-            best_score = float(score)
-            best_vector = vector
-            best_priority = priority
-            continue
-
-        try:
-            import cvss as cvss_lib
-
-            best_score = cvss_lib.CVSS3(vector).scores()[0]
-            best_vector = vector
-            best_priority = priority
-        except Exception:  # noqa: S110
-            pass
-
-    return best_score, best_vector
-
-
-def _normalize_impact(raw: str) -> str:
-    """Normalize OSIDB impact: 'IMPORTANT' -> 'Important'."""
-    mapping = {
-        "CRITICAL": "Critical",
-        "IMPORTANT": "Important",
-        "MODERATE": "Moderate",
-        "LOW": "Low",
-        "NONE": "None",
-    }
-    return mapping.get(raw.upper(), raw.title()) if raw else ""
-
-
 def _fetch_rows(
     cve_ids: list[str],
     *,
@@ -219,8 +164,8 @@ def _fetch_rows(
                 )
             continue
 
-        impact = _normalize_impact(data.get("impact", ""))
-        cvss_score, cvss_vector = _pick_best_cvss3(data.get("cvss_scores", []))
+        impact = normalize_impact(data.get("impact", ""))
+        cvss_score, cvss_vector = pick_best_cvss3(data.get("cvss_scores", []))
 
         rows.append(
             {
