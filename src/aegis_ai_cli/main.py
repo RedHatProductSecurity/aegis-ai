@@ -6,7 +6,9 @@ aegis cli
 import asyncio
 import logging
 import sys
+from collections.abc import Callable
 from datetime import UTC
+from typing import Any
 
 import click
 
@@ -155,6 +157,19 @@ def _print_output(output, *, markdown: bool = False) -> None:
         print(output.model_dump_json(indent=2))
 
 
+def _exec_feature(
+    feature_factory: Callable[[], Any], arg, *, markdown: bool = False
+) -> None:
+    """Construct and exec a feature, then print its JSON or markdown output."""
+
+    async def _doit():
+        return await feature_factory().exec(arg)
+
+    result = asyncio.run(_doit())
+    if result:
+        _print_output(result.output, markdown=markdown)
+
+
 @aegis_cli.command()
 @click.argument("cve_id", type=CVEID)
 @click.option(
@@ -165,13 +180,7 @@ def identify_pii(cve_id, markdown):
     Identify PII contained in CVE record.
     """
 
-    async def _doit():
-        feature = cve.IdentifyPII(cli_agent)
-        return await feature.exec(cve_id)
-
-    result = asyncio.run(_doit())
-    if result:
-        _print_output(result.output, markdown=markdown)
+    _exec_feature(lambda: cve.IdentifyPII(cli_agent), cve_id, markdown=markdown)
 
 
 def _build_diagnostics(output) -> dict:
@@ -339,13 +348,7 @@ def suggest_cwe(cve_id, markdown):
     Suggest CWE.
     """
 
-    async def _doit():
-        feature = cve.SuggestCWE(cli_agent)
-        return await feature.exec(cve_id)
-
-    result = asyncio.run(_doit())
-    if result:
-        _print_output(result.output, markdown=markdown)
+    _exec_feature(lambda: cve.SuggestCWE(cli_agent), cve_id, markdown=markdown)
 
 
 @aegis_cli.command()
@@ -358,13 +361,11 @@ def suggest_description(cve_id, markdown):
     Suggest CVE description text.
     """
 
-    async def _doit():
-        feature = cve.SuggestDescriptionText(cli_agent)
-        return await feature.exec(cve_id)
-
-    result = asyncio.run(_doit())
-    if result:
-        _print_output(result.output, markdown=markdown)
+    _exec_feature(
+        lambda: cve.SuggestDescriptionText(cli_agent),
+        cve_id,
+        markdown=markdown,
+    )
 
 
 @aegis_cli.command()
@@ -377,13 +378,11 @@ def suggest_statement(cve_id, markdown):
     Suggest CVE statement text.
     """
 
-    async def _doit():
-        feature = cve.SuggestStatementText(cli_agent)
-        return await feature.exec(cve_id)
-
-    result = asyncio.run(_doit())
-    if result:
-        _print_output(result.output, markdown=markdown)
+    _exec_feature(
+        lambda: cve.SuggestStatementText(cli_agent),
+        cve_id,
+        markdown=markdown,
+    )
 
 
 @aegis_cli.command()
@@ -396,13 +395,7 @@ def cvss_diff(cve_id, markdown):
     CVSS Diff explainer.
     """
 
-    async def _doit():
-        feature = cve.CVSSDiffExplainer(cli_agent)
-        return await feature.exec(cve_id)
-
-    result = asyncio.run(_doit())
-    if result:
-        _print_output(result.output, markdown=markdown)
+    _exec_feature(lambda: cve.CVSSDiffExplainer(cli_agent), cve_id, markdown=markdown)
 
 
 @aegis_cli.command()
@@ -415,14 +408,7 @@ def quality_review(cve_id, markdown):
     Review quality of CVE flaw content against a weighted quality rubric (0.0-1.0 scale).
     """
 
-    async def _doit():
-        """Execute the quality review feature asynchronously."""
-        feature = cve.QualityReview(cli_agent)
-        return await feature.exec(cve_id)
-
-    result = asyncio.run(_doit())
-    if result:
-        _print_output(result.output, markdown=markdown)
+    _exec_feature(lambda: cve.QualityReview(cli_agent), cve_id, markdown=markdown)
 
 
 @aegis_cli.command()
@@ -435,13 +421,11 @@ def suggest_affected_components(cve_id, markdown):
     Suggest affected components for a CVE.
     """
 
-    async def _doit():
-        feature = cve.SuggestAffectedComponents(cli_agent)
-        return await feature.exec(cve_id)
-
-    result = asyncio.run(_doit())
-    if result:
-        _print_output(result.output, markdown=markdown)
+    _exec_feature(
+        lambda: cve.SuggestAffectedComponents(cli_agent),
+        cve_id,
+        markdown=markdown,
+    )
 
 
 @aegis_cli.command()
@@ -454,13 +438,11 @@ def suggest_affected_packages(cve_id, markdown):
     Suggest affected source RPM packages for a CVE (LLM-driven).
     """
 
-    async def _doit():
-        feature = cve.SuggestAffectedPackages(cli_agent)
-        return await feature.exec(cve_id)
-
-    result = asyncio.run(_doit())
-    if result:
-        _print_output(result.output, markdown=markdown)
+    _exec_feature(
+        lambda: cve.SuggestAffectedPackages(cli_agent),
+        cve_id,
+        markdown=markdown,
+    )
 
 
 @aegis_cli.command()
@@ -473,13 +455,11 @@ def suggest_manifest_components_and_ranges(cve_id, markdown):
     Suggest same-project downstream components and affectedness for a CVE.
     """
 
-    async def _doit():
-        feature = cve.SuggestManifestComponentAndState(cli_agent)
-        return await feature.exec(cve_id)
-
-    result = asyncio.run(_doit())
-    if result:
-        _print_output(result.output, markdown=markdown)
+    _exec_feature(
+        lambda: cve.SuggestManifestComponentAndState(cli_agent),
+        cve_id,
+        markdown=markdown,
+    )
 
 
 @aegis_cli.command()
@@ -492,13 +472,7 @@ def query_affected_components(cve_id, markdown):
     Query OSIDB for affected components (deterministic, no LLM).
     """
 
-    async def _doit():
-        feature = cve.QueryAffectedComponents()
-        return await feature.exec(cve_id)
-
-    result = asyncio.run(_doit())
-    if result:
-        _print_output(result.output, markdown=markdown)
+    _exec_feature(lambda: cve.QueryAffectedComponents(), cve_id, markdown=markdown)
 
 
 @aegis_cli.command()
@@ -511,13 +485,11 @@ def component_intelligence(component_name, markdown):
     Component intelligence.
     """
 
-    async def _doit():
-        feature = component.ComponentIntelligence(public_feature_agent)
-        return await feature.exec(component_name)
-
-    result = asyncio.run(_doit())
-    if result:
-        _print_output(result.output, markdown=markdown)
+    _exec_feature(
+        lambda: component.ComponentIntelligence(public_feature_agent),
+        component_name,
+        markdown=markdown,
+    )
 
 
 @aegis_cli.command()
