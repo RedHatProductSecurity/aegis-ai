@@ -543,11 +543,3 @@ def check_llm_status() -> bool:
     else:
         logging.warning("llm model health check failed")
         return False
-
-
-def remove_keys(
-    data: dict[str, Any] | None, keys_to_remove: list[str]
-) -> dict[str, Any]:
-    if not data:
-        return {}
-    return {k: v for k, v in data.items() if k not in keys_to_remove}
