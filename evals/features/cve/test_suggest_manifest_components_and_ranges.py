@@ -102,6 +102,10 @@ KNOWN_FAILURES: dict[str, dict] = {
 
 BUILD_TYPES = {"rpm", "container", "maven", "generic"}
 ECOSYSTEMS = {"cargo", "gem", "golang", "maven", "npm", "pypi", "generic"}
+# Registries whose package name is the bare name: same-name rows for
+# several of these are parallel components, not conflicts (uv on pypi and
+# cargo). Mirrors _BARE_REGISTRY_ECOSYSTEMS in aegis_ai.features.cve.downstream.
+BARE_REGISTRY_ECOSYSTEMS = {"pypi", "cargo", "gem", "npm"}
 
 
 def load_goldens() -> dict[str, dict[str, Any]]:
@@ -234,6 +238,29 @@ def _row_matches_required(
     if expected_rhcos and _norm(row.get("rhcos")) != expected_rhcos:
         return False
     return expected_source is None or row.get("source_component") == expected_source
+
+
+def _is_parallel_registry_row(
+    row_key: tuple[str, str] | None,
+    expected_key: tuple[str, str] | None,
+) -> bool:
+    """True when a same-name row is a parallel bare-registry component.
+
+    A golden may require the same bare name once per registry (uv on pypi
+    and cargo, AEGIS-574). Only a DIFFERENT bare-registry ecosystem key
+    beside a bare-registry requirement is parallel: a same-key row (say a
+    mismatching ``source_component``) and a bare-registry row beside a
+    build-type requirement are conflicting duplicates.
+    """
+    if row_key is None or expected_key is None:
+        return False
+    return (
+        expected_key[0] == "ecosystem"
+        and expected_key[1] in BARE_REGISTRY_ECOSYSTEMS
+        and row_key[0] == "ecosystem"
+        and row_key[1] in BARE_REGISTRY_ECOSYSTEMS
+        and row_key[1] != expected_key[1]
+    )
 
 
 def _flaw_seeds(golden: dict[str, Any]) -> set[str]:
@@ -474,21 +501,29 @@ def score_manifest(
 ) -> tuple[float, str | None]:
     """Score produced rows against one golden.
 
-    Name overlap is Jaccard of required names against key-matched produced
-    names, plus a 0.5 primary-name bonus (same shape as
-    ComponentsOverlapEvaluator). When ``allow_extra_same_project`` is set,
-    extras that match feature keep-identity rules against a required or seed
-    name are ignored. Names listed in ``allow_extra_names`` are also ignored
-    (Anitya same-upstream packages that are not clear rebuilds). Allowed
-    extras must still carry a ``source_component`` in the golden flaw seeds.
-    Subpackages and lookalike substring hits score 0. Other extras score 0.
-    A required row counts only when its build_type or ecosystem matches
-    exactly, and when ``source_component`` is set on the golden row it must
-    match exactly. Sibling ``ranges`` are scored separately by
-    ``ManifestRangesEvaluator``. ``require_full_path`` rejects a produced name
-    that is only the final path segment of a required Go, Maven, or scoped-npm
-    name. Agreeing same-name duplicates still match; a correct row plus a
-    conflicting same-name duplicate scores 0.
+    Row overlap is Jaccard of matched required rows over required rows —
+    a golden may require the same name once per registry (uv on pypi and
+    cargo, AEGIS-574), and output missing one registry row must not score
+    as complete — plus a 0.5 bonus when the first required row matches
+    (same shape as ComponentsOverlapEvaluator). When
+    ``allow_extra_same_project`` is set, extras that match feature
+    keep-identity rules against a required or seed name are ignored.
+    Names listed in ``allow_extra_names`` are also ignored (Anitya
+    same-upstream packages that are not clear rebuilds). Allowed extras
+    must still carry a ``source_component`` in the golden flaw seeds.
+    Agreeing same-name duplicates still match. A same-name row with
+    another bare-registry key is a parallel row, not a conflict, only
+    beside a bare-registry requirement: a same-key row (mismatching
+    ``source_component``) and a registry row beside a build-type
+    requirement are conflicting duplicates. Any other same-name duplicate
+    — no legal key, ecosystem rpm, conflicting build_type mix — makes the
+    required row score 0, as do subpackage and lookalike substring hits.
+    Other extras score 0. A required row counts only when its build_type
+    or ecosystem matches exactly, and when ``source_component`` is set on
+    the golden row it must match exactly. Sibling ``ranges`` are scored
+    separately by ``ManifestRangesEvaluator``. ``require_full_path``
+    rejects a produced name that is only the final path segment of a
+    required Go, Maven, or scoped-npm name.
     """
     required = list(golden.get("required") or [])
     allow_extra = bool(golden.get("allow_extra_same_project"))
@@ -534,7 +569,7 @@ def score_manifest(
                 ),
             )
 
-    matched: set[str] = set()
+    matched_rows: list[bool] = []
     missing: list[dict[str, Any]] = []
     for req in required:
         req_name = _norm(req["name"])
@@ -553,12 +588,19 @@ def score_manifest(
             row
             for row in same_name
             if row not in hits
-            # RHCOS companions share the name but are not conflicting duplicates.
+            # RHCOS companions share the name but are not conflicting
+            # duplicates, and neither is a parallel registry row: a golden
+            # may require the same bare name once per registry (uv on pypi
+            # and cargo, AEGIS-574). Only a DIFFERENT bare-registry key
+            # beside a bare-registry requirement is parallel; a same-key
+            # row (mismatching source_component) and a registry row beside
+            # a build-type requirement still conflict.
             and not (
                 _norm(row.get("rhcos"))
                 and not _norm(row.get("build_type"))
                 and not _norm(row.get("ecosystem"))
             )
+            and not _is_parallel_registry_row(_primary_key(row), expected_key)
         ]
         if hits and conflicts:
             return (
@@ -568,9 +610,8 @@ def score_manifest(
                     f"expected {req!r}, rows {same_name!r}"
                 ),
             )
-        if hits:
-            matched.add(req_name)
-        else:
+        matched_rows.append(bool(hits))
+        if not hits:
             missing.append(req)
 
     extra_names = [name for name in got_names if name not in req_set]
@@ -622,12 +663,12 @@ def score_manifest(
     if not req_set:
         return 1.0, None
 
-    if allow_extra:
-        union = len(req_set)
-    else:
-        union = len(req_set | got_set)
-    jaccard = len(matched) / union if union else 0.0
-    primary_bonus = 0.5 if req_names[0] in matched else 0.0
+    # Score required rows, not distinct names: a golden may require the
+    # same name once per registry (uv on pypi and cargo, AEGIS-574), and
+    # output missing one registry row must not score as complete.
+    matched_count = sum(matched_rows)
+    jaccard = matched_count / len(required)
+    primary_bonus = 0.5 if matched_rows[0] else 0.0
     score = (jaccard * 0.5) + primary_bonus
     if score >= 1.0:
         return 1.0, None
@@ -819,7 +860,9 @@ def test_goldens_match_locked_sample():
             assert "build_type" in row or "ecosystem" in row
             assert not ("build_type" in row and "ecosystem" in row)
             assert row.get("source_component") == seed, (cve_id, row)
-            names.append(_norm(row["name"]))
+            # Same name may appear once per distinct search key (uv on pypi
+            # and cargo, AEGIS-574).
+            names.append((_norm(row["name"]), _primary_key(row)))
         assert len(names) == len(set(names)), cve_id
         if golden["require_full_path"] and required:
             assert any("/" in row["name"] for row in required), cve_id
@@ -1062,6 +1105,134 @@ def test_score_rhcos_companion_is_not_a_conflict():
     )
     assert score == 1.0
     assert reason is None
+
+
+def test_score_parallel_registry_rows_are_not_conflicts():
+    """Same-name rows on other registries are parallel components, not dupes.
+
+    A golden may require one row per registry (uv on pypi and cargo,
+    AEGIS-574); a produced row for the sibling registry must neither zero
+    the required row nor count against the name Jaccard.
+    """
+    golden = {
+        "seed": "uv",
+        "required": [
+            {"name": "uv", "ecosystem": "pypi"},
+            {"name": "uv", "ecosystem": "cargo"},
+        ],
+        "allow_extra_same_project": False,
+        "require_full_path": False,
+    }
+    score, reason = score_manifest(
+        golden,
+        [
+            {"name": "uv", "ecosystem": "pypi", "source_component": "uv"},
+            {"name": "uv", "ecosystem": "cargo", "source_component": "uv"},
+        ],
+    )
+    assert score == 1.0
+    assert reason is None
+
+    # Golden asks for pypi only; a produced cargo row is a parallel row.
+    single = {
+        "seed": "uv",
+        "required": [{"name": "uv", "ecosystem": "pypi"}],
+        "allow_extra_same_project": False,
+        "require_full_path": False,
+    }
+    score, reason = score_manifest(
+        single,
+        [
+            {"name": "uv", "ecosystem": "pypi", "source_component": "uv"},
+            {"name": "uv", "ecosystem": "cargo", "source_component": "uv"},
+        ],
+    )
+    assert score == 1.0
+    assert reason is None
+
+
+def test_score_missing_registry_row_is_not_perfect():
+    """Output missing a required registry row must not score as complete."""
+    golden = {
+        "seed": "uv",
+        "required": [
+            {"name": "uv", "ecosystem": "pypi", "source_component": "uv"},
+            {"name": "uv", "ecosystem": "cargo", "source_component": "uv"},
+        ],
+        "allow_extra_same_project": False,
+        "require_full_path": False,
+    }
+    # Only the pypi row produced: cargo is missing, so not a perfect score.
+    score, reason = score_manifest(
+        golden,
+        [{"name": "uv", "ecosystem": "pypi", "source_component": "uv"}],
+    )
+    assert score < 1.0
+    assert reason is not None
+    assert "cargo" in reason
+    # Only the cargo row produced: pypi is missing, so not a perfect score.
+    score, reason = score_manifest(
+        golden,
+        [{"name": "uv", "ecosystem": "cargo", "source_component": "uv"}],
+    )
+    assert score < 1.0
+    assert reason is not None
+    assert "pypi" in reason
+
+
+def test_score_parallel_registry_exception_is_narrow():
+    """Only a different bare-registry key is parallel; anything else conflicts.
+
+    A same-key row with a mismatching source_component and a bare-registry
+    row beside a build-type requirement are conflicting duplicates.
+    """
+    pypi_golden = {
+        "seed": "uv",
+        "required": [{"name": "uv", "ecosystem": "pypi", "source_component": "uv"}],
+        "allow_extra_same_project": False,
+        "require_full_path": False,
+    }
+    score, reason = score_manifest(
+        pypi_golden,
+        [
+            {"name": "uv", "ecosystem": "pypi", "source_component": "uv"},
+            {"name": "uv", "ecosystem": "pypi", "source_component": "other"},
+        ],
+    )
+    assert score == 0.0
+    assert reason is not None
+    assert "conflicting duplicate" in reason
+
+    build_golden = {
+        "seed": "prometheus",
+        "required": [
+            {
+                "name": "prometheus",
+                "build_type": "rpm",
+                "source_component": "prometheus",
+            }
+        ],
+        "allow_extra_same_project": False,
+        "require_full_path": False,
+    }
+    score, reason = score_manifest(
+        build_golden,
+        [
+            {
+                "name": "prometheus",
+                "build_type": "rpm",
+                "source_component": "prometheus",
+            },
+            {
+                "name": "prometheus",
+                "ecosystem": "pypi",
+                "source_component": "prometheus",
+            },
+        ],
+    )
+    assert score == 0.0
+    assert reason is not None
+    assert "conflicting duplicate" in reason
 
 
 def test_score_prometheus_usage_forbids_parent_module():
