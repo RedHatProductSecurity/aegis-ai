@@ -33,9 +33,13 @@ CSV_PATH = (
     Path(__file__).resolve().parent.parent / "evals/features/cve/eval-kernel-cves.csv"
 )
 
-CVSS_ISSUER_PRIORITY = ["RH", "NIST", "CVEORG", "OSV", "CISA"]
-
 _INCLUDE_FIELDS = "cve_id,impact,cvss_scores"
+
+# Make the evals package importable when running as a standalone script
+if str(Path(__file__).resolve().parents[1]) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from evals.utils.kernel_eval_ground_truth import normalize_impact, pick_best_cvss3
 
 
 def _query_osidb(session: Any, cve_id: str) -> dict | None:
@@ -58,55 +62,6 @@ def _query_osidb(session: Any, cve_id: str) -> dict | None:
         for score in (flaw.cvss_scores or [])
     ]
     return {"impact": flaw.impact or "", "cvss_scores": cvss_scores}
-
-
-def _pick_best_cvss3(cvss_scores: list[dict]) -> tuple[float | None, str]:
-    best_score: float | None = None
-    best_vector = ""
-    best_priority = len(CVSS_ISSUER_PRIORITY) + 1
-
-    for entry in cvss_scores:
-        vector = entry.get("vector", "")
-        issuer = entry.get("issuer", "")
-        if not vector or "CVSS:3" not in vector:
-            continue
-
-        try:
-            priority = CVSS_ISSUER_PRIORITY.index(issuer)
-        except ValueError:
-            priority = len(CVSS_ISSUER_PRIORITY)
-
-        if priority >= best_priority:
-            continue
-
-        score = entry.get("score")
-        if score is not None:
-            best_score = float(score)
-            best_vector = vector
-            best_priority = priority
-            continue
-
-        try:
-            import cvss as cvss_lib
-
-            best_score = cvss_lib.CVSS3(vector).scores()[0]
-            best_vector = vector
-            best_priority = priority
-        except Exception:  # noqa: S110
-            pass
-
-    return best_score, best_vector
-
-
-def _normalize_impact(raw: str) -> str:
-    mapping = {
-        "CRITICAL": "Critical",
-        "IMPORTANT": "Important",
-        "MODERATE": "Moderate",
-        "LOW": "Low",
-        "NONE": "None",
-    }
-    return mapping.get(raw.upper(), raw.title()) if raw else ""
 
 
 def main() -> None:
@@ -156,8 +111,8 @@ def main() -> None:
             failed += 1
             continue
 
-        new_impact = _normalize_impact(data.get("impact", ""))
-        new_score, new_vector = _pick_best_cvss3(data.get("cvss_scores", []))
+        new_impact = normalize_impact(data.get("impact", ""))
+        new_score, new_vector = pick_best_cvss3(data.get("cvss_scores", []))
         new_cvss = str(round(new_score, 1)) if new_score is not None else ""
 
         old = (row["OSIDB Impact"], row["OSIDB CVSS"], row["OSIDB CVSS Vector"])

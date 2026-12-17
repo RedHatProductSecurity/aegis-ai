@@ -13,20 +13,19 @@ from aegis_ai.features.cve.impact_mappings import (
 from aegis_ai_web.src.endpoints.bot_kpi import (
     OSIDB_BOT_BIRTHDAY,
     BotKPICacheEntry,
+    BotKPIResult,
     FeatureStats,
     FlawCacheData,
     _compact_fields,
     _compute_deviation,
-    _extract_flaw_ids,
     _fetch_flaw_index,
     _flaw_cache_data,
     _merge_feature_stats,
     _merge_fetched,
     _needs_fetch,
     _result_to_response,
+    _score_fields,
     _values_equal,
-    aggregate_kpi,
-    extract_flaw_kpi,
     stale_reason,
 )
 from tests.utils.osidb_mock import (
@@ -57,6 +56,17 @@ def _cache_flaw(updated_dt, aegis_meta, **field_overrides) -> FlawCacheData:
         bot_processed=True,
         fields=_compact_fields(aegis_meta, flaw),
     )
+
+
+def _aggregate(flaws: list[dict]) -> BotKPIResult:
+    """Aggregate flaws through the live cache path (BotKPICacheEntry.to_kpi_result)."""
+    entry = BotKPICacheEntry(
+        flaws={
+            flaw["cve_id"]: _flaw_cache_data(flaw, "2025-07-01T00:00:00+00:00")
+            for flaw in flaws
+        }
+    )
+    return entry.to_kpi_result()
 
 
 class TestValuesEqual:
@@ -172,7 +182,7 @@ class TestScoreComponentsDiff:
         assert score_components_diff([], ["kernel"]) == 0.0
 
 
-class TestExtractFlawKpi:
+class TestScoreFields:
     def test_all_applied_and_kept(self):
         aegis_meta = {
             "processed": True,
@@ -180,7 +190,7 @@ class TestExtractFlawKpi:
             "cwe_id": [_make_bot_entry("CWE-79", dq=0.85, conf=0.9)],
         }
         flaw = _make_flaw(aegis_meta, impact="LOW", cwe_id="CWE-79")
-        result = extract_flaw_kpi(aegis_meta, flaw)
+        result = _score_fields(_compact_fields(aegis_meta, flaw))
 
         assert "impact" in result
         assert result["impact"].suggested == 1
@@ -198,7 +208,7 @@ class TestExtractFlawKpi:
             "impact": [_make_bot_entry("LOW")],
         }
         flaw = _make_flaw(aegis_meta, impact="MODERATE")
-        result = extract_flaw_kpi(aegis_meta, flaw)
+        result = _score_fields(_compact_fields(aegis_meta, flaw))
 
         assert result["impact"].suggested == 1
         assert result["impact"].suggestions_compared == 1
@@ -210,7 +220,7 @@ class TestExtractFlawKpi:
             "impact": [_make_bot_entry("CRITICAL")],
         }
         flaw = _make_flaw(aegis_meta, impact="LOW")
-        result = extract_flaw_kpi(aegis_meta, flaw)
+        result = _score_fields(_compact_fields(aegis_meta, flaw))
 
         assert result["impact"].suggestion_deviation_sum > 0.0
         assert result["impact"].suggestions_compared == 1
@@ -222,7 +232,7 @@ class TestExtractFlawKpi:
             "impact": [_make_bot_entry("LOW")],
         }
         flaw = _make_flaw(aegis_meta, impact="LOW")
-        result = extract_flaw_kpi(aegis_meta, flaw)
+        result = _score_fields(_compact_fields(aegis_meta, flaw))
 
         assert result["impact"].suggestions_compared == 1
         assert result["impact"].suggestion_deviation_sum == 0.0
@@ -234,7 +244,7 @@ class TestExtractFlawKpi:
             "cwe_id": [_make_skipped_entry(dq=0.4, conf=0.3)],
         }
         flaw = _make_flaw(aegis_meta)
-        result = extract_flaw_kpi(aegis_meta, flaw)
+        result = _score_fields(_compact_fields(aegis_meta, flaw))
 
         assert result["cwe_id"].suggested == 0
         assert result["cwe_id"].skipped == 1
@@ -249,7 +259,7 @@ class TestExtractFlawKpi:
         pending["type"] = "AI-Bot-Pending"
         aegis_meta = {"processed": True, "impact": [pending]}
         flaw = _make_flaw(aegis_meta, impact="LOW")
-        result = extract_flaw_kpi(aegis_meta, flaw)
+        result = _score_fields(_compact_fields(aegis_meta, flaw))
 
         stats = result["impact"]
         assert stats.suggested == 1
@@ -262,7 +272,7 @@ class TestExtractFlawKpi:
         pending["type"] = "AI-Bot-Pending"
         aegis_meta = {"processed": True, "impact": [pending]}
         flaw = _make_flaw(aegis_meta, impact="IMPORTANT")
-        result = extract_flaw_kpi(aegis_meta, flaw)
+        result = _score_fields(_compact_fields(aegis_meta, flaw))
 
         stats = result["impact"]
         assert stats.suggested == 1
@@ -280,7 +290,7 @@ class TestExtractFlawKpi:
             ],
         }
         flaw = _make_flaw(aegis_meta)
-        result = extract_flaw_kpi(aegis_meta, flaw)
+        result = _score_fields(_compact_fields(aegis_meta, flaw))
 
         stats = result["cwe_id"]
         assert stats.suggested == 0
@@ -294,7 +304,7 @@ class TestExtractFlawKpi:
             "cwe_id": [_make_skipped_entry(dq=0.4, conf=0.3)],
         }
         flaw = _make_flaw(aegis_meta, impact="LOW")
-        result = extract_flaw_kpi(aegis_meta, flaw)
+        result = _score_fields(_compact_fields(aegis_meta, flaw))
 
         assert result["impact"].suggested == 1
         assert result["impact"].suggestion_deviation_sum == 0.0
@@ -304,7 +314,7 @@ class TestExtractFlawKpi:
     def test_no_entries_for_field(self):
         aegis_meta = {"processed": True}
         flaw = _make_flaw(aegis_meta)
-        result = extract_flaw_kpi(aegis_meta, flaw)
+        result = _score_fields(_compact_fields(aegis_meta, flaw))
         assert result == {}
 
     def test_ecosystems_excluded(self):
@@ -313,7 +323,7 @@ class TestExtractFlawKpi:
             "_ecosystems": [_make_bot_entry(["generic"])],
         }
         flaw = _make_flaw(aegis_meta)
-        result = extract_flaw_kpi(aegis_meta, flaw)
+        result = _score_fields(_compact_fields(aegis_meta, flaw))
         assert "_ecosystems" not in result
         assert "ecosystems" not in result
 
@@ -327,7 +337,7 @@ class TestExtractFlawKpi:
             aegis_meta,
             cvss_scores=[{"issuer": "RH", "vector": vector, "score": 7.5}],
         )
-        result = extract_flaw_kpi(aegis_meta, flaw)
+        result = _score_fields(_compact_fields(aegis_meta, flaw))
 
         assert "cvss3_vector" in result
         assert "_cvss3_vector" not in result
@@ -345,7 +355,7 @@ class TestExtractFlawKpi:
             aegis_meta,
             cvss_scores=[{"issuer": "RH", "vector": current, "score": 2.0}],
         )
-        result = extract_flaw_kpi(aegis_meta, flaw)
+        result = _score_fields(_compact_fields(aegis_meta, flaw))
 
         assert result["cvss3_vector"].suggestions_compared == 1
         assert result["cvss3_vector"].suggestion_deviation_sum > 0.0
@@ -362,7 +372,7 @@ class TestExtractFlawKpi:
             aegis_meta,
             cvss_scores=[{"issuer": "NVD", "vector": vector, "score": 7.5}],
         )
-        result = extract_flaw_kpi(aegis_meta, flaw)
+        result = _score_fields(_compact_fields(aegis_meta, flaw))
 
         assert result["cvss3_vector"].suggested == 1
         assert result["cvss3_vector"].suggestion_deviation_sum > 0.0
@@ -374,7 +384,7 @@ class TestExtractFlawKpi:
             "_cvss3_vector": [_make_bot_entry(vector)],
         }
         flaw = _make_flaw(aegis_meta, cvss_scores=None)
-        result = extract_flaw_kpi(aegis_meta, flaw)
+        result = _score_fields(_compact_fields(aegis_meta, flaw))
 
         assert result["cvss3_vector"].suggested == 1
         assert result["cvss3_vector"].suggestion_deviation_sum > 0.0
@@ -385,7 +395,7 @@ class TestExtractFlawKpi:
             "statement": [_make_bot_entry("A vulnerability exists in...")],
         }
         flaw = _make_flaw(aegis_meta, statement="A vulnerability exists in...")
-        result = extract_flaw_kpi(aegis_meta, flaw)
+        result = _score_fields(_compact_fields(aegis_meta, flaw))
 
         assert "statement" in result
         assert result["statement"].suggested == 1
@@ -397,7 +407,7 @@ class TestExtractFlawKpi:
             "mitigation": [_make_bot_entry("Disable the affected module.")],
         }
         flaw = _make_flaw(aegis_meta, mitigation="Disable the affected module.")
-        result = extract_flaw_kpi(aegis_meta, flaw)
+        result = _score_fields(_compact_fields(aegis_meta, flaw))
 
         assert "mitigation" in result
         assert result["mitigation"].suggested == 1
@@ -409,7 +419,7 @@ class TestExtractFlawKpi:
             "statement": [_make_bot_entry("Bot statement.")],
         }
         flaw = _make_flaw(aegis_meta, statement="Analyst-rewritten statement.")
-        result = extract_flaw_kpi(aegis_meta, flaw)
+        result = _score_fields(_compact_fields(aegis_meta, flaw))
 
         assert result["statement"].suggested == 1
         assert result["statement"].suggestions_compared == 1
@@ -421,7 +431,7 @@ class TestExtractFlawKpi:
             "components": [_make_bot_entry(["kernel", "curl"])],
         }
         flaw = _make_flaw(aegis_meta, components=["kernel", "curl"])
-        result = extract_flaw_kpi(aegis_meta, flaw)
+        result = _score_fields(_compact_fields(aegis_meta, flaw))
         assert result["components"].suggestion_deviation_sum == 0.0
 
     def test_multiple_bot_entries_compares_latest(self):
@@ -433,7 +443,7 @@ class TestExtractFlawKpi:
             ],
         }
         flaw = _make_flaw(aegis_meta, impact="MODERATE")
-        result = extract_flaw_kpi(aegis_meta, flaw)
+        result = _score_fields(_compact_fields(aegis_meta, flaw))
 
         stats = result["impact"]
         # A field re-suggested twice counts as one suggestion, though both
@@ -454,7 +464,7 @@ class TestExtractFlawKpi:
             ],
         }
         flaw = _make_flaw(aegis_meta, impact="LOW")
-        result = extract_flaw_kpi(aegis_meta, flaw)
+        result = _score_fields(_compact_fields(aegis_meta, flaw))
 
         stats = result["impact"]
         assert stats.total_entries == 2
@@ -467,7 +477,7 @@ class TestExtractFlawKpi:
             "impact": [_make_bot_entry("LOW", dq="n/a", conf=0.7)],
         }
         flaw = _make_flaw(aegis_meta, impact="LOW")
-        result = extract_flaw_kpi(aegis_meta, flaw)
+        result = _score_fields(_compact_fields(aegis_meta, flaw))
 
         stats = result["impact"]
         assert stats.total_entries == 1
@@ -480,7 +490,7 @@ class TestExtractFlawKpi:
             "impact": [_make_bot_entry("LOW", dq=0.8, conf=None)],
         }
         flaw = _make_flaw(aegis_meta, impact="LOW")
-        result = extract_flaw_kpi(aegis_meta, flaw)
+        result = _score_fields(_compact_fields(aegis_meta, flaw))
 
         stats = result["impact"]
         assert stats.total_entries == 1
@@ -493,7 +503,7 @@ class TestExtractFlawKpi:
             "impact": [_make_bot_entry("LOW", dq=0.8, conf="n/a")],
         }
         flaw = _make_flaw(aegis_meta, impact="LOW")
-        result = extract_flaw_kpi(aegis_meta, flaw)
+        result = _score_fields(_compact_fields(aegis_meta, flaw))
 
         stats = result["impact"]
         assert stats.total_entries == 1
@@ -509,7 +519,7 @@ class TestExtractFlawKpi:
         del latest["value"]
         aegis_meta = {"processed": True, "impact": [earlier, latest]}
         flaw = _make_flaw(aegis_meta, impact="LOW")
-        result = extract_flaw_kpi(aegis_meta, flaw)
+        result = _score_fields(_compact_fields(aegis_meta, flaw))
 
         stats = result["impact"]
         assert stats.suggested == 1
@@ -526,7 +536,7 @@ class TestExtractFlawKpi:
             "impact": [old_entry, _make_bot_entry("MODERATE", dq=0.6, conf=0.7)],
         }
         flaw = _make_flaw(aegis_meta, impact="MODERATE")
-        result = extract_flaw_kpi(aegis_meta, flaw)
+        result = _score_fields(_compact_fields(aegis_meta, flaw))
 
         stats = result["impact"]
         assert stats.total_entries == 2
@@ -536,7 +546,7 @@ class TestExtractFlawKpi:
 
 class TestAggregateKpi:
     def test_empty_list(self):
-        result = aggregate_kpi([])
+        result = _aggregate([])
         assert result.total_flaws_processed == 0
         assert result.features == {}
 
@@ -546,7 +556,7 @@ class TestAggregateKpi:
             "impact": [_make_bot_entry("LOW", dq=0.9, conf=0.8)],
         }
         flaw = _make_flaw(aegis_meta, impact="LOW")
-        result = aggregate_kpi([flaw])
+        result = _aggregate([flaw])
 
         assert result.total_flaws_processed == 1
         assert result.features["impact"].suggested == 1
@@ -566,7 +576,7 @@ class TestAggregateKpi:
             {"processed": True, "impact": [_make_skipped_entry()]},
             cve_id="CVE-2025-0003",
         )
-        result = aggregate_kpi([flaw1, flaw2, flaw3])
+        result = _aggregate([flaw1, flaw2, flaw3])
 
         assert result.total_flaws_processed == 3
         stats = result.features["impact"]
@@ -584,7 +594,7 @@ class TestAggregateKpi:
             impact="MODERATE",
             cve_id="CVE-2025-0002",
         )
-        result = aggregate_kpi([flaw1, flaw2])
+        result = _aggregate([flaw1, flaw2])
 
         stats = result.features["impact"]
         assert result.modified_counts["impact"] == 2
@@ -596,13 +606,13 @@ class TestAggregateKpi:
             {"impact": [_make_bot_entry("LOW")]},
             impact="LOW",
         )
-        result = aggregate_kpi([flaw])
+        result = _aggregate([flaw])
         assert result.total_flaws_processed == 0
 
     def test_skips_flaw_with_invalid_aegis_meta(self):
         flaw = _make_flaw({}, impact="LOW")
         flaw["aegis_meta"] = "not a dict"
-        result = aggregate_kpi([flaw])
+        result = _aggregate([flaw])
         assert result.total_flaws_processed == 0
 
     def test_multiple_features(self):
@@ -613,7 +623,7 @@ class TestAggregateKpi:
             "title": [_make_skipped_entry()],
         }
         flaw = _make_flaw(aegis_meta, impact="LOW", cwe_id="CWE-89")
-        result = aggregate_kpi([flaw])
+        result = _aggregate([flaw])
 
         assert result.total_flaws_processed == 1
         assert result.modified_counts["impact"] == 0
@@ -633,7 +643,7 @@ class TestResultToResponse:
             "impact": [_make_bot_entry("LOW"), _make_bot_entry("MODERATE")],
         }
         flaw = _make_flaw(aegis_meta, impact="MODERATE")
-        response = _result_to_response(aggregate_kpi([flaw]))
+        response = _result_to_response(_aggregate([flaw]))
 
         impact = response.features["impact"]
         assert impact.suggested == 1
@@ -647,7 +657,7 @@ class TestResultToResponse:
             "impact": [_make_bot_entry("LOW"), _make_bot_entry("MODERATE")],
         }
         flaw = _make_flaw(aegis_meta, impact="CRITICAL")
-        response = _result_to_response(aggregate_kpi([flaw]))
+        response = _result_to_response(_aggregate([flaw]))
 
         impact = response.features["impact"]
         assert impact.kept == 0
@@ -886,35 +896,6 @@ class TestBotKPICacheEntry:
         result = entry.to_kpi_result()
         assert result.total_flaws_processed == 0
         assert result.features == {}
-
-
-class TestExtractFlawIds:
-    def test_returns_processed_flaw_ids(self):
-        flaws = [
-            _make_flaw({"processed": True}, cve_id="CVE-2025-0001"),
-            _make_flaw({"processed": True}, cve_id="CVE-2025-0002"),
-        ]
-        assert _extract_flaw_ids(flaws) == ["CVE-2025-0001", "CVE-2025-0002"]
-
-    def test_skips_unprocessed_flaws(self):
-        flaws = [
-            _make_flaw({"processed": True}, cve_id="CVE-2025-0001"),
-            _make_flaw({"impact": [_make_bot_entry("LOW")]}, cve_id="CVE-2025-0002"),
-        ]
-        assert _extract_flaw_ids(flaws) == ["CVE-2025-0001"]
-
-    def test_skips_non_dict_aegis_meta(self):
-        flaw = _make_flaw({}, cve_id="CVE-2025-0001")
-        flaw["aegis_meta"] = "not a dict"
-        assert _extract_flaw_ids([flaw]) == []
-
-    def test_skips_missing_cve_id(self):
-        flaw = _make_flaw({"processed": True})
-        flaw.pop("cve_id")
-        assert _extract_flaw_ids([flaw]) == []
-
-    def test_empty_list(self):
-        assert _extract_flaw_ids([]) == []
 
 
 class TestStaleReason:

@@ -42,11 +42,6 @@ INCLUDE_FIELDS = "cve_id,impact,cvss_scores,aegis_meta,classification"
 INCLUDE_FIELDS_FRESH = "cve_id,impact,cvss_scores,classification"
 
 
-def load_cve_ids(gold_path: Path) -> list[str]:
-    """Read CVE IDs from the first column of a TSV file."""
-    return [e["cve_id"] for e in load_gold(gold_path)]
-
-
 def load_gold(gold_path: Path) -> list[dict]:
     """Parse gold.tsv into a list of dicts with cve_id, expected_impact, expected_kpanic."""
     entries: list[dict] = []

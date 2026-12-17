@@ -7,7 +7,7 @@ values to measure how often analysts keep, modify, or skip bot suggestions.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -312,26 +312,6 @@ def _score_fields(
     return result
 
 
-def extract_flaw_kpi(
-    aegis_meta: dict[str, Any],
-    flaw_data: dict[str, Any],
-    *,
-    changed_after: datetime | None = None,
-    changed_before: datetime | None = None,
-) -> dict[str, FeatureStats]:
-    """Extract per-feature stats from a single flaw's raw aegis_meta.
-
-    Compacts the raw suggestion history (see :func:`_compact_fields`) and scores
-    it (see :func:`_score_records`). Flaw selection is applied server-side on
-    the flaw's ``updated_dt``; suggestion timestamps are scoped here to the
-    request interval. A field with no in-range suggestion contributes nothing.
-    """
-    fields = _compact_fields(aegis_meta, flaw_data)
-    return _score_fields(
-        fields, changed_after=changed_after, changed_before=changed_before
-    )
-
-
 def _merge_feature_stats(target: FeatureStats, source: FeatureStats) -> None:
     """Add source stats into target (mutating target)."""
     target.suggested += source.suggested
@@ -346,29 +326,9 @@ def _merge_feature_stats(target: FeatureStats, source: FeatureStats) -> None:
 
 
 def _is_bot_processed(flaw_data: dict[str, Any]) -> bool:
-    """Shared bot-processed filter used by aggregate_kpi and _extract_flaw_ids."""
+    """Bot-processed filter used by _flaw_cache_data."""
     aegis_meta = flaw_data.get("aegis_meta")
     return isinstance(aegis_meta, dict) and bool(aegis_meta.get("processed"))
-
-
-def _extract_per_flaw_stats(
-    flaws: Sequence[dict[str, Any]],
-) -> dict[str, dict[str, FeatureStats]]:
-    """Compute per-field KPI stats for each bot-processed flaw, keyed by CVE ID.
-
-    A flaw with no CVE ID has no stable identity to key a per-flaw cache
-    entry on (and can never be re-scored later if it's edited again), so
-    it's excluded -- this doesn't occur for real OSIDB flaws in practice.
-    """
-    result: dict[str, dict[str, FeatureStats]] = {}
-    for flaw_data in flaws:
-        if not _is_bot_processed(flaw_data):
-            continue
-        cve_id = flaw_data.get("cve_id")
-        if not cve_id:
-            continue
-        result[cve_id] = extract_flaw_kpi(flaw_data["aegis_meta"], flaw_data)
-    return result
 
 
 def _resum(per_flaw: dict[str, dict[str, FeatureStats]]) -> BotKPIResult:
@@ -393,26 +353,6 @@ def _resum(per_flaw: dict[str, dict[str, FeatureStats]]) -> BotKPIResult:
         features=merged,
         modified_counts=modified_counts,
     )
-
-
-def _aggregate_kpi_and_ids(
-    flaws: Sequence[dict[str, Any]],
-) -> tuple[BotKPIResult, list[str]]:
-    """Aggregate KPI stats and collect processed CVE IDs in a single pass."""
-    per_flaw = _extract_per_flaw_stats(flaws)
-    return _resum(per_flaw), list(per_flaw.keys())
-
-
-def aggregate_kpi(flaws: Sequence[dict[str, Any]]) -> BotKPIResult:
-    """Aggregate KPI stats across multiple flaws."""
-    result, _ = _aggregate_kpi_and_ids(flaws)
-    return result
-
-
-def _extract_flaw_ids(flaws: Sequence[dict[str, Any]]) -> list[str]:
-    """Extract CVE IDs from processed flaws (same filter as aggregate_kpi)."""
-    _, flaw_ids = _aggregate_kpi_and_ids(flaws)
-    return flaw_ids
 
 
 def _fetch_flaw_index(

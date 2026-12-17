@@ -10,11 +10,7 @@ from typing import Any, cast
 
 import pytest
 
-from aegis_ai_web.src.data_models import (
-    FEEDBACK_SCHEMA,
-    validate_csv_headers,
-    validate_log_parser_output,
-)
+from aegis_ai_web.src.data_models import FEEDBACK_SCHEMA
 
 
 class TestFeedbackSchema:
@@ -41,10 +37,6 @@ class TestFeedbackSchema:
         ]
 
         assert FEEDBACK_SCHEMA.field_names == expected_fields
-
-    def test_csv_headers_match_fields(self):
-        """Test that CSV headers match field names."""
-        assert FEEDBACK_SCHEMA.csv_headers == FEEDBACK_SCHEMA.field_names
 
     def test_validate_parsed_log_valid(self):
         """Test validation of valid parsed log data."""
@@ -117,130 +109,6 @@ class TestFeedbackSchema:
             is False
         )
 
-    def test_validate_csv_headers_valid(self):
-        """Test validation of valid CSV headers."""
-        valid_headers = [
-            "datetime",
-            "feature",
-            "cve_id",
-            "email",
-            "actual",
-            "expected",
-            "request_time",
-            "accept",
-            "rejection_comment",
-            "version",
-        ]
-
-        assert FEEDBACK_SCHEMA.validate_csv_headers(valid_headers) is True
-
-    def test_validate_csv_headers_wrong_order(self):
-        """Test validation fails with wrong field order."""
-        invalid_headers = [
-            "feature",  # Wrong order
-            "datetime",
-            "cve_id",
-            "email",
-            "actual",
-            "expected",
-            "request_time",
-            "accept",
-            "rejection_comment",
-            "version",
-        ]
-
-        assert FEEDBACK_SCHEMA.validate_csv_headers(invalid_headers) is False
-
-    def test_validate_csv_headers_missing_field(self):
-        """Test validation fails with missing field."""
-        invalid_headers = [
-            "datetime",
-            "feature",
-            "cve_id",
-            # Missing: email, actual, expected, request_time, accept
-        ]
-
-        assert FEEDBACK_SCHEMA.validate_csv_headers(invalid_headers) is False
-
-    def test_get_field_description(self):
-        """Test getting field descriptions."""
-        desc = FEEDBACK_SCHEMA.get_field_description("datetime")
-        assert desc is not None
-        assert "millisecond" in desc.lower()
-
-        desc = FEEDBACK_SCHEMA.get_field_description("feature")
-        assert desc is not None
-
-        desc = FEEDBACK_SCHEMA.get_field_description("nonexistent")
-        assert desc is None
-
-
-class TestValidationFunctions:
-    """Test cases for validation convenience functions."""
-
-    def test_validate_log_parser_output_valid(self):
-        """Test validation function with valid data."""
-        valid_data = {
-            "datetime": "2025-11-20 13:07:26.894",
-            "feature": "suggest-impact",
-            "cve_id": "CVE-2025-23395",
-            "email": "user@example.com",
-            "actual": "IMPORTANT",
-            "expected": "CRITICAL",
-            "request_time": "",
-            "accept": "False",
-            "rejection_comment": "",
-            "version": "1.0.0",
-        }
-
-        assert validate_log_parser_output(valid_data) is True
-
-    def test_validate_log_parser_output_invalid(self):
-        """Test validation function raises with invalid data."""
-        invalid_data = {
-            "datetime": "2025-11-20 13:07:26.894",
-            "feature": "suggest-impact",
-            # Missing fields
-        }
-
-        with pytest.raises(AssertionError) as exc_info:
-            validate_log_parser_output(invalid_data)
-
-        assert "Missing fields" in str(exc_info.value)
-
-    def test_validate_log_parser_output_none(self):
-        """Test validation function raises with None."""
-        with pytest.raises(AssertionError) as exc_info:
-            validate_log_parser_output(None)
-
-        assert "None" in str(exc_info.value)
-
-    def test_validate_csv_headers_valid(self):
-        """Test CSV header validation function with valid headers."""
-        valid_headers = [
-            "datetime",
-            "feature",
-            "cve_id",
-            "email",
-            "actual",
-            "expected",
-            "request_time",
-            "accept",
-            "rejection_comment",
-            "version",
-        ]
-
-        assert validate_csv_headers(valid_headers) is True
-
-    def test_validate_csv_headers_invalid(self):
-        """Test CSV header validation function raises with invalid headers."""
-        invalid_headers = ["wrong", "headers"]
-
-        with pytest.raises(AssertionError) as exc_info:
-            validate_csv_headers(invalid_headers)
-
-        assert "do not match schema" in str(exc_info.value)
-
 
 class TestSchemaIntegration:
     """Integration tests ensuring schema is used correctly."""
@@ -249,10 +117,9 @@ class TestSchemaIntegration:
         """Test that schema is consistent across different access methods."""
         # All these should return the same list
         fields1 = FEEDBACK_SCHEMA.field_names
-        fields2 = FEEDBACK_SCHEMA.csv_headers
-        fields3 = FEEDBACK_SCHEMA.FIELDS
+        fields2 = FEEDBACK_SCHEMA.FIELDS
 
-        assert fields1 == fields2 == fields3
+        assert fields1 == fields2
 
     def test_schema_immutable(self):
         """Test that schema fields cannot be modified."""
@@ -264,13 +131,6 @@ class TestSchemaIntegration:
 
         # Verify fields unchanged
         assert FEEDBACK_SCHEMA.field_names == original_fields
-
-    def test_all_fields_have_descriptions(self):
-        """Test that all schema fields have descriptions."""
-        for field in FEEDBACK_SCHEMA.field_names:
-            desc = FEEDBACK_SCHEMA.get_field_description(field)
-            assert desc is not None, f"Field '{field}' missing description"
-            assert len(desc) > 0, f"Field '{field}' has empty description"
 
 
 if __name__ == "__main__":

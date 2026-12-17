@@ -39,18 +39,6 @@ class CVEFeatureInput(BaseModel):
         return self.__repr__()
 
 
-class CVEDataCriticOutput(AegisFeatureModel):
-    cve_id: CVEID = Field(
-        ...,
-        description="The unique Common Vulnerabilities and Exposures (CVE) identifier for the security flaw.",
-    )
-
-    explanation: str = Field(
-        ...,
-        description="Data critique on quality, completeness and consistency of CVE data.",
-    )
-
-
 class AffectedComponentEntry(BaseModel):
     """A single affected component with its update stream and PURL."""
 

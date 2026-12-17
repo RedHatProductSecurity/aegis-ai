@@ -2641,17 +2641,6 @@ def _is_commit_hash(value: str) -> bool:
     return bool(_COMMIT_HASH_RE.fullmatch(value) and re.search(r"[a-fA-F]", value))
 
 
-def _osv_package_name(affected: dict[str, Any]) -> str | None:
-    """Package name (or PURL path) from one OSV affected entry."""
-    package = affected.get("package")
-    if not isinstance(package, dict):
-        return None
-    name = package.get("name")
-    if isinstance(name, str) and name.strip():
-        return name.strip()
-    return _osv_purl_path(package.get("purl"))
-
-
 def _osv_purl_path(purl: Any) -> str | None:
     """Path after ``pkg:<type>/``, without version, qualifiers, or subpath.
 
