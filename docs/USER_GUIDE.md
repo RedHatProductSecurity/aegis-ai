@@ -527,18 +527,7 @@ aegis identify-pii "CVE-2025-0725"
 
 **Best Practice:** Always run this check before publishing security advisories publicly.
 
-### Use Case 5: CVSS Score Explanation
-
-**Command:**
-```bash
-aegis cvss-diff "CVE-2025-0725"
-```
-
-**Expected Output:** Both CVSS scores with detailed explanation of differences.
-
-**Best Practice:** Use this to document and communicate scoring rationale to stakeholders.
-
-### Use Case 6: Component Intelligence
+### Use Case 5: Component Intelligence
 
 **Command:**
 ```bash
@@ -549,7 +538,7 @@ aegis component-intelligence "libcap"
 
 **Best Practice:** Use this to quickly understand component context before security analysis.
 
-### Use Case 7: Statement Generation
+### Use Case 6: Statement Generation
 
 **Command:**
 ```bash
@@ -560,7 +549,7 @@ aegis suggest-statement "CVE-2025-0725"
 
 **Best Practice:** Review and customize the statement to match your organization's communication style.
 
-### Use Case 8: CVE Flaw Content Quality Review
+### Use Case 7: CVE Flaw Content Quality Review
 
 **Command:**
 ```bash
@@ -647,9 +636,6 @@ aegis suggest-statement "CVE-2025-0725"
 
 # PII Detection
 aegis identify-pii "CVE-2025-0725"
-
-# CVSS Difference Explanation
-aegis cvss-diff "CVE-2025-0725"
 
 # Component Intelligence
 aegis component-intelligence "libcap"

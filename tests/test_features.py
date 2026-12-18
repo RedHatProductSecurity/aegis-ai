@@ -118,25 +118,6 @@ async def test_suggest_statement_with_test_model():
 
 
 @pytest.mark.asyncio
-async def test_cvss_diff_explain_with_test_model():
-    test_name = "test_cvss_diff_explain_with_test_model"
-
-    result = get_cached_response(test_name)
-
-    if not result:
-        llm_result = await cve.CVSSDiffExplainer(rh_feature_agent).exec("CVE-2025-0725")
-        result = llm_result.output.model_dump_json(indent=4)
-        cache_response(test_name, result)
-
-    cvssdiffexplain = cve.CVSSDiffExplainerModel.model_validate_json(result)
-    assert isinstance(cvssdiffexplain, cve.CVSSDiffExplainerModel)
-    assert (
-        cvssdiffexplain.redhat_cvss3_vector
-        == "CVSS:3.1/AV:L/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L"
-    )
-
-
-@pytest.mark.asyncio
 async def test_component_intelligence_test_model():
     test_name = "test_component_intelligence_test_model"
 
@@ -515,7 +496,6 @@ class TestBuildCveInput:
         cve.SuggestDescriptionText,
         cve.SuggestStatementText,
         cve.SuggestAffectedComponents,
-        cve.CVSSDiffExplainer,
         cve.QualityReview,
         cve.SuggestAffectedPackages,
     ],
