@@ -13,7 +13,7 @@ from aegis_ai.features.cve.data_models import (
     ManifestUsageAnalysis,
     SuggestManifestComponentAndStateModel,
 )
-from aegis_ai.features.cve.downstream import (
+from aegis_ai.features.cve.lib.downstream import (
     CandidateHit,
     CatalogHit,
     DownstreamRow,
@@ -619,11 +619,11 @@ def test_prefetch_stops_when_overall_deadline_expires():
 async def test_feature_returns_zero_confidence_when_catalog_unavailable(monkeypatch):
     """Feature returns zero confidence when catalog unavailable."""
     monkeypatch.setattr(
-        "aegis_ai.features.cve.downstream.http_get_json",
+        "aegis_ai.features.cve.lib.downstream.http_get_json",
         lambda _url, *, timeout=None, deadline=None: None,
     )
     monkeypatch.setattr(
-        "aegis_ai.features.cve.downstream.get_settings",
+        "aegis_ai.features.cve.lib.downstream.get_settings",
         lambda: type(
             "Settings",
             (),
@@ -751,7 +751,7 @@ async def test_feature_records_the_osidb_flaw_as_a_tool(monkeypatch):
         return _RetrievedFlaw()
 
     monkeypatch.setattr(
-        "aegis_ai.features.cve.downstream.http_get_json",
+        "aegis_ai.features.cve.lib.downstream.http_get_json",
         get_json,
     )
     monkeypatch.setattr(
@@ -759,7 +759,7 @@ async def test_feature_records_the_osidb_flaw_as_a_tool(monkeypatch):
         cve_retrieve,
     )
     monkeypatch.setattr(
-        "aegis_ai.features.cve.downstream.get_settings",
+        "aegis_ai.features.cve.lib.downstream.get_settings",
         lambda: type(
             "Settings",
             (),
@@ -871,7 +871,7 @@ async def test_feature_keeps_pypi_and_cargo_rows_for_uv(monkeypatch):
         return _RetrievedFlaw()
 
     monkeypatch.setattr(
-        "aegis_ai.features.cve.downstream.http_get_json",
+        "aegis_ai.features.cve.lib.downstream.http_get_json",
         get_json,
     )
     monkeypatch.setattr(
@@ -879,7 +879,7 @@ async def test_feature_keeps_pypi_and_cargo_rows_for_uv(monkeypatch):
         cve_retrieve,
     )
     monkeypatch.setattr(
-        "aegis_ai.features.cve.downstream.get_settings",
+        "aegis_ai.features.cve.lib.downstream.get_settings",
         lambda: type(
             "Settings",
             (),
@@ -1163,7 +1163,7 @@ def test_mingw32_only_catalog_emits_mingw_srpm_name():
 
 def test_openshift_priv_fork_rebuild_matches_upstream_repo_seed():
     """openshift-priv/<project> maps to openshift/<project>; keep when repo matches."""
-    from aegis_ai.features.cve.downstream import _label_candidates
+    from aegis_ai.features.cve.lib.downstream import _label_candidates
 
     patched = (
         "github.com/openshift-priv/prometheus/patches/"
@@ -1246,7 +1246,7 @@ def test_binutils_anitya_cross_toolchains_are_keepers():
     fail _is_clear_rebuild (target triple / -cs suffix). Without Anitya they
     are packaging drops; with Anitya they are keepers.
     """
-    from aegis_ai.features.cve.downstream import _label_candidates
+    from aegis_ai.features.cve.lib.downstream import _label_candidates
 
     catalog = {
         "binutils": [CatalogHit("binutils", "rpm", 100)],
@@ -1801,7 +1801,7 @@ def test_drop_suppressed_short_path_after_usage_policy_confirm():
     )
 
     def confirm(name: str):
-        from aegis_ai.features.cve.downstream import CatalogHit
+        from aegis_ai.features.cve.lib.downstream import CatalogHit
 
         if name == "rclone":
             return [CatalogHit("rclone", "rpm", 8)]
@@ -2049,7 +2049,7 @@ def test_attach_source_uses_exact_flaw_name_without_catalog_seed():
 
 def test_best_seed_prefers_exact_name_over_shorter_prefix():
     """libfoobar matches itself before an earlier libfoo prefix."""
-    from aegis_ai.features.cve.downstream import _best_seed_for_name
+    from aegis_ai.features.cve.lib.downstream import _best_seed_for_name
 
     seeds = ["libfoo", "libfoobar"]
     assert _best_seed_for_name("libfoobar", seeds, set()) == "libfoobar"
@@ -2226,7 +2226,7 @@ def test_usage_policy_confirms_server_build_missing_from_prefetch():
     )
 
     def confirm(name: str):
-        from aegis_ai.features.cve.downstream import CatalogHit
+        from aegis_ai.features.cve.lib.downstream import CatalogHit
 
         if name == "prometheus":
             return [CatalogHit("prometheus", "rpm", 40)]
@@ -2665,7 +2665,7 @@ def test_usage_policy_every_importer_keeps_high_build_count_unit():
 def test_check_output_retries_high_count_name_off_runs_list():
     """Check output retries high count name off runs list."""
     from aegis_ai.features.cve import SuggestManifestComponentAndState
-    from aegis_ai.features.cve.downstream import DownstreamCandidates
+    from aegis_ai.features.cve.lib.downstream import DownstreamCandidates
 
     class _Agent:
         name = "RHFeatureAgent"
@@ -2787,7 +2787,7 @@ def test_downstream_feature_context_str_includes_candidates():
 
 def test_downstream_ranges_omit_osv_backed_seeds():
     """Usable ECOSYSTEM/SEMVER OSV leaves the seed off the sibling list."""
-    from aegis_ai.features.cve.downstream import build_downstream_ranges
+    from aegis_ai.features.cve.lib.downstream import build_downstream_ranges
 
     flaw = {
         "components": ["mongo-driver"],
@@ -2832,7 +2832,7 @@ def test_downstream_ranges_omit_osv_backed_seeds():
 
 def test_normalize_upstream_purls_semver_skips_advisory_extract():
     """OSIDB list/upstream_purls SEMVER needs no extract and no sibling entry."""
-    from aegis_ai.features.cve.downstream import (
+    from aegis_ai.features.cve.lib.downstream import (
         build_downstream_ranges,
         seeds_missing_version_ranges,
     )
@@ -2879,7 +2879,7 @@ def test_normalize_upstream_purls_semver_skips_advisory_extract():
 
 def test_upstream_purls_git_only_falls_through_to_extract():
     """GIT-only upstream_purls still needs an advisory extract."""
-    from aegis_ai.features.cve.downstream import (
+    from aegis_ai.features.cve.lib.downstream import (
         build_downstream_ranges,
         seeds_missing_version_ranges,
     )
@@ -2931,7 +2931,7 @@ def test_upstream_purls_git_only_falls_through_to_extract():
 
 def test_scoped_npm_osv_covers_bare_alias_extract():
     """Bare xmldom needs no extract when @xmldom/xmldom has OSV SEMVER."""
-    from aegis_ai.features.cve.downstream import (
+    from aegis_ai.features.cve.lib.downstream import (
         build_downstream_ranges,
         seeds_missing_version_ranges,
     )
@@ -2980,7 +2980,7 @@ def test_scoped_npm_osv_covers_bare_alias_extract():
 
 def test_lone_bare_npm_seed_still_needs_advisory_extract():
     """A lone xmldom seed with no OSV still takes the advisory extract path."""
-    from aegis_ai.features.cve.downstream import (
+    from aegis_ai.features.cve.lib.downstream import (
         build_downstream_ranges,
         seeds_missing_version_ranges,
     )
@@ -3020,7 +3020,7 @@ def test_lone_bare_npm_seed_still_needs_advisory_extract():
 
 def test_foreign_module_prometheus_server_bound_omitted():
     """Prometheus server 3.15.1 is not a github.com/prometheus/common range."""
-    from aegis_ai.features.cve.downstream import build_downstream_ranges
+    from aegis_ai.features.cve.lib.downstream import build_downstream_ranges
 
     flaw = {
         "components": ["github.com/prometheus/common"],
@@ -3062,7 +3062,7 @@ def test_foreign_module_prometheus_server_bound_omitted():
 
 def test_foreign_module_same_module_tag_kept():
     """A tag on the seed's own GitHub repo is not treated as foreign."""
-    from aegis_ai.features.cve.downstream import build_downstream_ranges
+    from aegis_ai.features.cve.lib.downstream import build_downstream_ranges
 
     flaw = {
         "components": ["github.com/rclone/rclone"],
@@ -3104,7 +3104,7 @@ def test_foreign_module_same_module_tag_kept():
 
 def test_foreign_module_bare_seed_not_gated_by_github_tag():
     """Bare packaging seeds keep extracts even when a GitHub tag URL exists."""
-    from aegis_ai.features.cve.downstream import build_downstream_ranges
+    from aegis_ai.features.cve.lib.downstream import build_downstream_ranges
 
     flaw = {
         "components": ["nginx"],
@@ -3144,7 +3144,7 @@ def test_foreign_module_bare_seed_not_gated_by_github_tag():
 
 def test_foreign_module_partial_drop_keeps_seed_bound():
     """Only the foreign interval is dropped; a seed-space bound remains."""
-    from aegis_ai.features.cve.downstream import build_downstream_ranges
+    from aegis_ai.features.cve.lib.downstream import build_downstream_ranges
 
     flaw = {
         "components": ["github.com/prometheus/common"],
@@ -3201,7 +3201,7 @@ def test_foreign_module_partial_drop_keeps_seed_bound():
 
 def test_maven_gav_before_bounds_omit_vs_missing_extract():
     """Omit stays empty; missing extract still synthesizes Maven before bounds."""
-    from aegis_ai.features.cve.downstream import build_downstream_ranges
+    from aegis_ai.features.cve.lib.downstream import build_downstream_ranges
 
     flaw = {
         "components": ["org.bouncycastle/bcprov-jdk15on"],
@@ -3249,7 +3249,7 @@ def test_maven_gav_before_bounds_omit_vs_missing_extract():
 
 def test_prometheus_through_bound_not_backfilled_on_omit():
     """'through' is not a stated-fix phrase; omit stays empty for common."""
-    from aegis_ai.features.cve.downstream import build_downstream_ranges
+    from aegis_ai.features.cve.lib.downstream import build_downstream_ranges
 
     flaw = {
         "components": ["github.com/prometheus/common"],
@@ -3285,7 +3285,7 @@ def test_prometheus_through_bound_not_backfilled_on_omit():
 
 def test_osv_package_matches_go_major_version_path():
     """Seed module paths match OSV entries with a /vN major-version suffix."""
-    from aegis_ai.features.cve.downstream import (
+    from aegis_ai.features.cve.lib.downstream import (
         _osv_package_matches,
         _osv_purl_path,
     )
@@ -3339,7 +3339,7 @@ def test_osv_package_matches_go_major_version_path():
 
 def test_ecosystem_events_reject_invalid_supplied_bounds():
     """Invalid extract bounds reject the block; absent introduced still synthesizes 0."""
-    from aegis_ai.features.cve.downstream import (
+    from aegis_ai.features.cve.lib.downstream import (
         _ecosystem_events,
         normalize_advisory_extract,
     )
@@ -3370,7 +3370,7 @@ def test_ecosystem_events_reject_invalid_supplied_bounds():
 
 def test_ecosystem_events_keep_open_ended_introduced():
     """Trailing introduced with no upper bound becomes an open-ended interval."""
-    from aegis_ai.features.cve.downstream import (
+    from aegis_ai.features.cve.lib.downstream import (
         _ecosystem_event_intervals,
         normalize_advisory_extract,
     )
@@ -3396,7 +3396,7 @@ def test_ecosystem_events_keep_open_ended_introduced():
 
 def test_ecosystem_ranges_split_fixed_and_last_affected():
     """fixed and last_affected intervals become separate ECOSYSTEM range objects."""
-    from aegis_ai.features.cve.downstream import normalize_advisory_extract
+    from aegis_ai.features.cve.lib.downstream import normalize_advisory_extract
 
     assert normalize_advisory_extract(
         {
@@ -3427,7 +3427,7 @@ def test_ecosystem_ranges_split_fixed_and_last_affected():
 
 def test_normalize_ranges_folds_isolated_versions_as_singletons():
     """Versions carried with decision=ranges become singleton last_affected ranges."""
-    from aegis_ai.features.cve.downstream import normalize_advisory_extract
+    from aegis_ai.features.cve.lib.downstream import normalize_advisory_extract
 
     assert normalize_advisory_extract(
         {
@@ -3452,7 +3452,7 @@ def test_normalize_ranges_folds_isolated_versions_as_singletons():
 
 def test_normalize_rebinds_parallel_release_line_fixes():
     """Later introduced-0 fixed lines start at the release-line branch point."""
-    from aegis_ai.features.cve.downstream import normalize_advisory_extract
+    from aegis_ai.features.cve.lib.downstream import normalize_advisory_extract
 
     assert normalize_advisory_extract(
         {
@@ -3485,7 +3485,7 @@ def test_normalize_rebinds_parallel_release_line_fixes():
 
 def test_normalize_rebinds_three_parallel_lines_including_equal_start():
     """A later line whose start equals its fix (4.3.0) is kept, not dropped."""
-    from aegis_ai.features.cve.downstream import normalize_advisory_extract
+    from aegis_ai.features.cve.lib.downstream import normalize_advisory_extract
 
     assert normalize_advisory_extract(
         {
@@ -3524,7 +3524,7 @@ def test_normalize_rebinds_three_parallel_lines_including_equal_start():
 
 def test_normalize_partial_extract_does_not_append_stated_fixes():
     """Live ranges extracts are not regex-merged with stated-fix candidates."""
-    from aegis_ai.features.cve.downstream import (
+    from aegis_ai.features.cve.lib.downstream import (
         normalize_advisory_extract,
         stated_fix_candidate_bounds,
     )
@@ -3566,7 +3566,7 @@ def test_normalize_partial_extract_does_not_append_stated_fixes():
 
 def test_build_downstream_ranges_keeps_partial_extract_without_merge():
     """Partial reconcile ranges stay as returned; candidates are for the LLM."""
-    from aegis_ai.features.cve.downstream import (
+    from aegis_ai.features.cve.lib.downstream import (
         build_downstream_ranges,
         stated_fix_candidate_bounds,
     )
@@ -3620,7 +3620,7 @@ def test_build_downstream_ranges_keeps_partial_extract_without_merge():
 
 def test_stated_fix_candidates_keep_perl_trial_suffix():
     """before 0.037_1 proposes the full Perl trial token, not 0.037."""
-    from aegis_ai.features.cve.downstream import stated_fix_candidate_bounds
+    from aegis_ai.features.cve.lib.downstream import stated_fix_candidate_bounds
 
     assert stated_fix_candidate_bounds(
         "Crypt::JWT versions before 0.037_1 for Perl allow CPU exhaustion."
@@ -3629,7 +3629,7 @@ def test_stated_fix_candidates_keep_perl_trial_suffix():
 
 def test_perl_trial_extract_does_not_grow_truncated_band():
     """A correct 0.037_1 extract is not joined with a truncated 0.037 backfill."""
-    from aegis_ai.features.cve.downstream import (
+    from aegis_ai.features.cve.lib.downstream import (
         build_downstream_ranges,
         normalize_advisory_extract,
     )
@@ -3677,7 +3677,7 @@ def test_perl_trial_extract_does_not_grow_truncated_band():
 
 def test_digitless_fixed_bound_dropped_from_extract():
     """Non-version tokens like 'f' are rejected; junk-only extracts omit."""
-    from aegis_ai.features.cve.downstream import (
+    from aegis_ai.features.cve.lib.downstream import (
         build_downstream_ranges,
         normalize_advisory_extract,
     )
@@ -3733,7 +3733,7 @@ def test_digitless_fixed_bound_dropped_from_extract():
 
 def test_normalize_keeps_same_line_patch_fixes_at_introduced_zero():
     """Same-line patch-only fixed pairs stay introduced 0."""
-    from aegis_ai.features.cve.downstream import normalize_advisory_extract
+    from aegis_ai.features.cve.lib.downstream import normalize_advisory_extract
 
     assert normalize_advisory_extract(
         {
@@ -3766,7 +3766,7 @@ def test_normalize_keeps_same_line_patch_fixes_at_introduced_zero():
 
 def test_normalize_single_upper_bound_stays_introduced_zero():
     """A single fixed upper bound still synthesizes introduced 0."""
-    from aegis_ai.features.cve.downstream import normalize_advisory_extract
+    from aegis_ai.features.cve.lib.downstream import normalize_advisory_extract
 
     assert normalize_advisory_extract(
         {
@@ -3786,7 +3786,7 @@ def test_normalize_single_upper_bound_stays_introduced_zero():
 
 def test_unnamed_osv_range_does_not_cover_every_seed():
     """An affected entry with no name/PURL leaves every seed pending for extract."""
-    from aegis_ai.features.cve.downstream import (
+    from aegis_ai.features.cve.lib.downstream import (
         build_downstream_ranges,
         seeds_missing_version_ranges,
     )
@@ -3846,7 +3846,7 @@ def test_unnamed_osv_range_does_not_cover_every_seed():
 
 def test_usage_policy_restored_name_matches_flaw_seed_not_sole_survivor():
     """Restored zlib2 maps to zlib even when the only surviving row is openssl."""
-    from aegis_ai.features.cve.downstream import CatalogHit
+    from aegis_ai.features.cve.lib.downstream import CatalogHit
 
     entries = [
         ManifestComponentEntry(
@@ -3883,7 +3883,7 @@ def test_usage_policy_restored_name_matches_flaw_seed_not_sole_survivor():
 
 def test_usage_policy_restored_exact_name_beats_shorter_prefix():
     """A restored libfoobar row joins libfoobar, not an earlier libfoo prefix."""
-    from aegis_ai.features.cve.downstream import CatalogHit
+    from aegis_ai.features.cve.lib.downstream import CatalogHit
 
     entries = [
         ManifestComponentEntry(
@@ -3917,7 +3917,7 @@ def test_usage_policy_restored_exact_name_beats_shorter_prefix():
 
 def test_usage_policy_sole_candidate_seed_not_used_on_multi_seed_flaw():
     """Unattributable restored RPM must not inherit the only candidate-map seed."""
-    from aegis_ai.features.cve.downstream import CatalogHit
+    from aegis_ai.features.cve.lib.downstream import CatalogHit
 
     entries = [
         ManifestComponentEntry(
@@ -3954,7 +3954,7 @@ def test_usage_policy_sole_candidate_seed_not_used_on_multi_seed_flaw():
 
 def test_downstream_ranges_use_advisory_extract_for_git_only():
     """GIT-only OSV takes the advisory extract, keyed by the flaw component."""
-    from aegis_ai.features.cve.downstream import build_downstream_ranges
+    from aegis_ai.features.cve.lib.downstream import build_downstream_ranges
 
     flaw = {
         "components": ["mongo-driver"],
@@ -4013,7 +4013,7 @@ def test_downstream_ranges_use_advisory_extract_for_git_only():
 
 def test_downstream_ranges_omit_does_not_copy_osv_versions():
     """An omit extract leaves the seed off; OSV versions are not copied."""
-    from aegis_ai.features.cve.downstream import build_downstream_ranges
+    from aegis_ai.features.cve.lib.downstream import build_downstream_ranges
 
     with_versions = {
         "components": ["mongo-driver"],
@@ -4062,7 +4062,7 @@ def test_downstream_ranges_omit_does_not_copy_osv_versions():
 
 def test_downstream_ranges_drop_commit_hashes_from_extract():
     """Commit-like extract tokens are not stored as versions."""
-    from aegis_ai.features.cve.downstream import normalize_advisory_extract
+    from aegis_ai.features.cve.lib.downstream import normalize_advisory_extract
 
     assert normalize_advisory_extract(
         {
@@ -4215,7 +4215,7 @@ def test_primary_fail_empty_community_marks_catalog_unavailable():
 
 def test_usage_policy_restores_confirmed_name_for_every_importer():
     """Usage policy restores confirmed name for every importer."""
-    from aegis_ai.features.cve.downstream import CatalogHit
+    from aegis_ai.features.cve.lib.downstream import CatalogHit
 
     entries = [
         ManifestComponentEntry(
@@ -4382,11 +4382,11 @@ async def test_feature_excludes_affects_from_osidb_deps(monkeypatch):
         return {"data": []}
 
     monkeypatch.setattr(
-        "aegis_ai.features.cve.downstream.http_get_json",
+        "aegis_ai.features.cve.lib.downstream.http_get_json",
         get_json,
     )
     monkeypatch.setattr(
-        "aegis_ai.features.cve.downstream.get_settings",
+        "aegis_ai.features.cve.lib.downstream.get_settings",
         lambda: type(
             "Settings",
             (),
@@ -4655,7 +4655,7 @@ def test_http_get_json_filters_bomq_search_components():
     response.__exit__.return_value = False
 
     with patch(
-        "aegis_ai.features.cve.downstream.urllib.request.urlopen",
+        "aegis_ai.features.cve.lib.downstream.urllib.request.urlopen",
         return_value=response,
     ):
         result = http_get_json(
@@ -4696,7 +4696,7 @@ def test_http_get_json_filters_anitya_projects():
     response.__exit__.return_value = False
 
     with patch(
-        "aegis_ai.features.cve.downstream.urllib.request.urlopen",
+        "aegis_ai.features.cve.lib.downstream.urllib.request.urlopen",
         return_value=response,
     ):
         result = http_get_json(

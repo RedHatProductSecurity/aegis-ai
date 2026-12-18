@@ -27,8 +27,8 @@ sys.path.insert(0, str(ROOT))
 os.environ["AEGIS_EVALS_CATALOG_LIVE"] = "1"
 
 from aegis_ai import config_logging, get_settings
-from aegis_ai.features.cve import downstream as downstream_mod
-from aegis_ai.features.cve.downstream import (
+from aegis_ai.features.cve.lib import downstream as downstream_mod
+from aegis_ai.features.cve.lib.downstream import (
     collect_downstream_candidates,
 )
 from evals.features.cve.test_suggest_manifest_components_and_ranges import (

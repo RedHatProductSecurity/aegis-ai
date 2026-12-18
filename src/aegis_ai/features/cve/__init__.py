@@ -28,7 +28,7 @@ from aegis_ai.features.cve.data_models import (
     SuggestManifestComponentAndStateModel,
     SuggestStatementModel,
 )
-from aegis_ai.features.cve.downstream import (
+from aegis_ai.features.cve.lib.downstream import (
     IMPORTER_AFFECT_LIMIT,
     align_manifest_search_keys,
     apply_usage_policy,
@@ -48,8 +48,8 @@ from aegis_ai.features.cve.downstream import (
     stated_fix_candidate_bounds,
     suppressed_short_path_names,
 )
-from aegis_ai.features.cve.impact_mappings import SEVERITY_ORDER, score_to_band
-from aegis_ai.features.cve.kernel import (
+from aegis_ai.features.cve.lib.impact_mappings import SEVERITY_ORDER, score_to_band
+from aegis_ai.features.cve.lib.kernel import (
     RULES_KERNEL_ADDENDUM,
     check_kernel_output,
     is_kernel_component,
@@ -1859,7 +1859,7 @@ class SuggestManifestComponentAndState(Feature):
         synthesis (ACE still has UpstreamData).
         """
         from aegis_ai.features import llm_sem
-        from aegis_ai.features.cve.downstream import _advisory_text
+        from aegis_ai.features.cve.lib.downstream import _advisory_text
 
         text = _advisory_text(flaw).strip()
         if not seeds or not text:
@@ -1997,7 +1997,7 @@ def _default_manifest_usage(seeds: list[str]) -> ManifestUsageAnalysis:
 
 def _confirm_catalog_name(name: str):
     """Re-query bomq for an exact component name during usage-policy restore."""
-    from aegis_ai.features.cve.downstream import CatalogHit
+    from aegis_ai.features.cve.lib.downstream import CatalogHit
 
     rows = query_bomq_components(name, glob=False)
     return [

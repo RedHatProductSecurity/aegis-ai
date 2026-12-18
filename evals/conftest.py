@@ -174,7 +174,7 @@ def _patch_build_system_lookup(_monkeypatch_session):
 @pytest.fixture(scope="session", autouse=True)
 def _patch_catalog_http(_monkeypatch_session):
     """Route bomq/Anitya HTTP through the checked-in catalog cache during evals."""
-    import aegis_ai.features.cve.downstream as downstream_mod
+    import aegis_ai.features.cve.lib.downstream as downstream_mod
 
     _monkeypatch_session.setattr(
         downstream_mod, "http_get_json", catalog_cache_retrieve

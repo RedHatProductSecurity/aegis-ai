@@ -13,7 +13,10 @@ import logging
 import time
 
 from aegis_ai import get_settings
-from aegis_ai.features.cve.impact_mappings import score_cvss3_diff, score_impact_diff
+from aegis_ai.features.cve.lib.impact_mappings import (
+    score_cvss3_diff,
+    score_impact_diff,
+)
 
 # Reuse evaluators and utilities from evals
 from evals.features.common import FIELD_RUBRICS, create_llm_judge

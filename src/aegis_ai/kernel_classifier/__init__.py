@@ -30,7 +30,7 @@ from typing import Optional
 import httpx
 import numpy as np
 
-from aegis_ai.features.cve.kernel import (
+from aegis_ai.features.cve.lib.kernel import (
     KERNEL_COMPONENTS,  # noqa: F401
     is_kernel_component,  # noqa: F401
 )

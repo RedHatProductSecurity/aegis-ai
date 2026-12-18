@@ -5,7 +5,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from aegis_ai.features.cve.impact_mappings import (
+from aegis_ai.features.cve.lib.impact_mappings import (
     score_components_diff,
     score_cvss3_diff,
     score_impact_diff,
