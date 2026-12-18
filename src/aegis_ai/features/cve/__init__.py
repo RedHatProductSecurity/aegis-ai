@@ -15,7 +15,6 @@ from aegis_ai.features.cve.data_models import (
     AdvisoryVersionExtract,
     AffectedComponentEntry,
     CVEFeatureInput,
-    CVSSDiffExplainerModel,
     DownstreamFeatureContext,
     ManifestUsageAnalysis,
     PIIReportModel,
@@ -939,31 +938,6 @@ class SuggestAffectedComponents(Feature):
         )
         return await self.guarded_run(
             prompt, deps=deps, output_type=SuggestAffectedComponentsModel
-        )
-
-
-class CVSSDiffExplainer(Feature):
-    """Based on current CVE information and context explain CVSS score diff between nvd and rh."""
-
-    async def exec(self, cve_id: CVEID, static_context: Any = None):
-        exclude: list[str] = []
-        deps = feature_deps(cve_id=str(cve_id), exclude_osidb_fields=exclude)
-        prompt = AegisPrompt(
-            user_instruction="Compare Red Hat CVSS3 vs NVD CVSS3 for the CVE and explain any differences.",
-            goals="""
-                - Report both base vectors/scores.
-                - If identical, explanation must be empty.
-            """,
-            rules="""
-                - Be specific about which metrics drive the difference (AV, AC, PR, UI, CIA).
-                - Expand especially on *why* the metrics are different in the Red Hat context.
-                - Keep the rationale brief and factual. If no difference, return an empty explanation.
-            """,
-            context=_build_cve_input(cve_id, static_context, exclude),
-            output_schema=CVSSDiffExplainerModel.model_json_schema(),
-        )
-        return await self.guarded_run(
-            prompt, deps=deps, output_type=CVSSDiffExplainerModel
         )
 
 

@@ -123,8 +123,6 @@ Used by all CVE feature evals that import `common_feature_evals`:
 
 | Name | Location | Score | Assertion | Description |
 | ---- | -------- | ----- | --------- | ----------- |
-| `CVSSDiffEvaluator` | [test_cvss_diff.py](features/cve/test_cvss_diff.py) | | ✓ | Explanation is empty iff Red Hat and NVD CVSS vectors match (valid vectors required). |
-| `LLMJudge` (`ExplanationIsRelevant`) | [test_cvss_diff.py](features/cve/test_cvss_diff.py) | | ✓ | Empty explanation or text explaining why Red Hat’s CVSS vector differs from NVD’s. |
 | `IdentifyPIIEvaluator` | [test_identify_pii.py](features/cve/test_identify_pii.py) | | ✓ | `contains_PII` matches expectation; explanation empty iff no PII. |
 | `LLMJudge` (`ExplanationProvidedIfNeeded`) | [test_identify_pii.py](features/cve/test_identify_pii.py) | | ✓ | If `contains_PII` is true, explanation is non-empty. |
 | `LLMJudge` (`ExplanationEmptyOrBulletedList`) | [test_identify_pii.py](features/cve/test_identify_pii.py) | | ✓ | Explanation empty or uses bullet lines starting with `-`. |

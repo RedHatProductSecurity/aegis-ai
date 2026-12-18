@@ -390,19 +390,6 @@ def suggest_statement(cve_id, markdown):
 @click.option(
     "--markdown", "-m", is_flag=True, help="Output as markdown instead of JSON."
 )
-def cvss_diff(cve_id, markdown):
-    """
-    CVSS Diff explainer.
-    """
-
-    _exec_feature(lambda: cve.CVSSDiffExplainer(cli_agent), cve_id, markdown=markdown)
-
-
-@aegis_cli.command()
-@click.argument("cve_id", type=CVEID)
-@click.option(
-    "--markdown", "-m", is_flag=True, help="Output as markdown instead of JSON."
-)
 def quality_review(cve_id, markdown):
     """
     Review quality of CVE flaw content against a weighted quality rubric (0.0-1.0 scale).
