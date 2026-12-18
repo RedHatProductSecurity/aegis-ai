@@ -525,29 +525,6 @@ class SuggestCWEModel(AegisFeatureModel):
         return str(self.cwe)
 
 
-class PIIReportModel(AegisFeatureModel):
-    """
-    Model to describe whether CVE contains PII and, if so, what instances of PII were found.
-    """
-
-    cve_id: CVEID = Field(
-        ...,  # Make it required
-        description="The unique Common Vulnerabilities and Exposures (CVE) identifier for the security flaw.",
-    )
-
-    explanation: str = Field(
-        ...,
-        description="""If PII is found, create a bulleted list where each item is formatted as PII type:"exact string". If no PII is found, leave this section empty.
-
-        """,
-    )
-
-    contains_PII: bool = Field(
-        ...,
-        description="Set to true if any PII was identified, false otherwise.",
-    )
-
-
 class SuggestDescriptionModel(AegisFeatureModel):
     """
     Model to suggest CVE description.

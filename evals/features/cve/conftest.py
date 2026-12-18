@@ -1,8 +1,8 @@
 """Pytest hooks and fixtures for CVE evals.
 
 Covers suggest-impact, suggest-cwe, suggest-description, suggest-statement,
-suggest-affected-components, suggest-manifest-components-and-ranges,
-and identify-pii. See evals under
+suggest-affected-components, and suggest-manifest-components-and-ranges.
+See evals under
 ``evals/features/cve/``; rubrics are aligned with AEGIS-333 human feedback
 (CVSS PR/S/CIA for kernel issues, statement severity rationale, title/description
 concision).

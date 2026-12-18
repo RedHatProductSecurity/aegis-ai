@@ -59,23 +59,6 @@ async def test_suggest_cwe_with_test_model(set_test_allowed_cwe_ids_env_var):
 
 
 @pytest.mark.asyncio
-async def test_identify_pii_with_test_model():
-    test_name = "test_identify_pii_with_test_model"
-    cve_id = "CVE-2025-0725"
-
-    result = get_cached_response(test_name)
-
-    if not result:
-        llm_result = await cve.IdentifyPII(rh_feature_agent).exec(cve_id)
-        result = llm_result.output.model_dump_json(indent=4)
-        cache_response(test_name, result)
-
-    piireport = cve.PIIReportModel.model_validate_json(result)
-    assert isinstance(piireport, cve.PIIReportModel)
-    assert not piireport.contains_PII  # is false
-
-
-@pytest.mark.asyncio
 async def test_suggest_description_with_test_model():
     test_name = "test_suggest_description_with_test_model"
 
@@ -492,7 +475,6 @@ class TestBuildCveInput:
     [
         cve.SuggestImpact,
         cve.SuggestCWE,
-        cve.IdentifyPII,
         cve.SuggestDescriptionText,
         cve.SuggestStatementText,
         cve.SuggestAffectedComponents,

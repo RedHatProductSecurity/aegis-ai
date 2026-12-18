@@ -17,7 +17,6 @@ from aegis_ai.features.cve.data_models import (
     CVEFeatureInput,
     DownstreamFeatureContext,
     ManifestUsageAnalysis,
-    PIIReportModel,
     QualityReviewModel,
     QueryAffectedComponentsModel,
     RevisedExplanationModel,
@@ -686,36 +685,6 @@ class SuggestCWE(Feature):
                 cwe for cwe in suggested_cwes if cwe in allowed_cwe_ids
             ]
         return result
-
-
-class IdentifyPII(Feature):
-    """Based on current CVE information (public comments, description, statement) and context assert if it contains any PII."""
-
-    async def exec(self, cve_id: CVEID, static_context: Any = None):
-        exclude: list[str] = []
-        deps = feature_deps(cve_id=str(cve_id), exclude_osidb_fields=exclude)
-        prompt = AegisPrompt(
-            user_instruction="Examine the CVE JSON and identify any PII (names, emails, phone numbers, IDs, IPs, health/genetic info, etc.).",
-            goals="""
-                - Traverse all fields; consider both keys and values.
-                - Prefer precise matches; avoid speculation.
-            """,
-            rules="""
-                Output rules:
-                - explanation: If PII is found, provide a bulleted list using the '-' character. Each item must be in the format: PII type: "exact string". Example: - Gender: "male".
-                  - The PII type must be a concise description (e.g., "Gender", "Race", "Email Address", "Phone Number").
-                  - The "exact string" must be the literal value from the JSON.
-                  - Create a new bullet point for each unique instance of PII found.
-                  - If no PII is found, this field should be an empty string ("").
-                - confidence: [0.00..1.00].
-                - contains_PII: true if any PII found, else false.
-                
-                Only report PII present in the JSON. Do not add extra text or line breaks like \n inside items.
-            """,
-            context=_build_cve_input(cve_id, static_context, exclude),
-            output_schema=PIIReportModel.model_json_schema(),
-        )
-        return await self.guarded_run(prompt, deps=deps, output_type=PIIReportModel)
 
 
 class SuggestDescriptionText(Feature):

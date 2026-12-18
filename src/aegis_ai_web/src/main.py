@@ -336,7 +336,6 @@ cve_feature_registry: dict[str, type] = {
     "suggest-description": cve.SuggestDescriptionText,
     "suggest-statement": cve.SuggestStatementText,
     "suggest-affected-components": cve.SuggestAffectedComponents,
-    "identify-pii": cve.IdentifyPII,
     "quality-review": cve.QualityReview,
     "suggest-affected-packages": cve.SuggestAffectedPackages,
     "query-affected-components": cve.QueryAffectedComponents,
@@ -712,7 +711,7 @@ async def component_analysis(
 async def cve_kpi(
     feature: str = Query(
         ...,
-        description="Feature name to filter entries by. Valid values include: 'suggest-impact', 'suggest-cwe', 'suggest-description', 'suggest-statement', 'identify-pii', 'quality-review', 'suggest-affected-components', or 'all' to get KPIs for all features.",
+        description="Feature name to filter entries by. Valid values include: 'suggest-impact', 'suggest-cwe', 'suggest-description', 'suggest-statement', 'quality-review', 'suggest-affected-components', or 'all' to get KPIs for all features.",
         examples=[
             "suggest-impact",
             "quality-review",

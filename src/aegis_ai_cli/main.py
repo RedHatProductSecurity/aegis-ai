@@ -170,19 +170,6 @@ def _exec_feature(
         _print_output(result.output, markdown=markdown)
 
 
-@aegis_cli.command()
-@click.argument("cve_id", type=CVEID)
-@click.option(
-    "--markdown", "-m", is_flag=True, help="Output as markdown instead of JSON."
-)
-def identify_pii(cve_id, markdown):
-    """
-    Identify PII contained in CVE record.
-    """
-
-    _exec_feature(lambda: cve.IdentifyPII(cli_agent), cve_id, markdown=markdown)
-
-
 def _build_diagnostics(output) -> dict:
     """Extract pipeline diagnostics from a SuggestImpactModel into a plain dict."""
     data: dict = {}
