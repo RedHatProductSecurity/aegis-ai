@@ -51,7 +51,7 @@ from typing import Any
 import osidb_bindings
 from osidb_bindings.bindings.python_client.types import Unset
 
-from aegis_ai.features.cve.kernel import is_kernel_component
+from aegis_ai.features.cve.lib.kernel import is_kernel_component
 
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s  %(levelname)-7s  %(message)s"

@@ -230,8 +230,6 @@ components:
       - suggest-description
       - suggest-statement
       - suggest-affected-components
-      - identify-pii
-      - cvss-diff-explainer
       - quality-review
       - suggest-affected-packages
       - query-affected-components
@@ -314,11 +312,6 @@ components:
       - cve_id
       title: CVESingleAnalysisRequest
       type: object
-    ComponentFeatureName:
-      enum:
-      - component-intelligence
-      title: ComponentFeatureName
-      type: string
     ErrorResponse:
       properties:
         detail:
@@ -626,43 +619,6 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Unexpected error
       summary: Home
-  /api/v1/analysis/component:
-    get:
-      operationId: component_analysis_api_v1_analysis_component_get
-      parameters:
-      - in: query
-        name: feature
-        required: true
-        schema:
-          $ref: '#/components/schemas/ComponentFeatureName'
-      - in: query
-        name: component_name
-        required: true
-        schema:
-          title: Component Name
-          type: string
-      - in: query
-        name: detail
-        required: false
-        schema:
-          default: false
-          title: Detail
-          type: boolean
-      responses:
-        '200':
-          content:
-            application/json:
-              schema: {}
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-        '429': *id001
-        default: *id002
-      summary: Component Analysis
   /api/v1/analysis/cve:
     get:
       operationId: cve_analysis_api_v1_analysis_cve_get
@@ -780,17 +736,15 @@ paths:
       operationId: cve_kpi_api_v1_analysis_kpi_cve_get
       parameters:
       - description: 'Feature name to filter entries by. Valid values include: ''suggest-impact'',
-          ''suggest-cwe'', ''suggest-description'', ''suggest-statement'', ''identify-pii'',
-          ''cvss-diff-explainer'', ''quality-review'', ''suggest-affected-components'',
-          or ''all'' to get KPIs for all features.'
+          ''suggest-cwe'', ''suggest-description'', ''suggest-statement'', ''quality-review'',
+          ''suggest-affected-components'', or ''all'' to get KPIs for all features.'
         in: query
         name: feature
         required: true
         schema:
           description: 'Feature name to filter entries by. Valid values include: ''suggest-impact'',
-            ''suggest-cwe'', ''suggest-description'', ''suggest-statement'', ''identify-pii'',
-            ''cvss-diff-explainer'', ''quality-review'', ''suggest-affected-components'',
-            or ''all'' to get KPIs for all features.'
+            ''suggest-cwe'', ''suggest-description'', ''suggest-statement'', ''quality-review'',
+            ''suggest-affected-components'', or ''all'' to get KPIs for all features.'
           examples:
           - suggest-impact
           - quality-review

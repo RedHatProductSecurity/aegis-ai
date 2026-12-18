@@ -153,15 +153,9 @@ class FeatureMetricsEvaluator(Evaluator[str, AegisFeatureModel]):
         # start with confidence metric
         score = ctx.output.confidence
 
-        # do not check explanation length for IdentifyPII and CVSSDiffExplainer because
-        # the explanation is empty in the most common case
-        if not hasattr(ctx.output, "contains_PII") and not hasattr(
-            ctx.output, "nvd_cvss3_score"
-        ):
-            expl_diff = EXPLANATION_MIN_LEN - len(ctx.output.explanation)  # type: ignore
-            if 0 < expl_diff:
-                # proportional penalization for explanation of length below EXPLANATION_MIN_LEN
-                score *= 1.0 - (float(expl_diff) / EXPLANATION_MIN_LEN)
+        expl_diff = EXPLANATION_MIN_LEN - len(ctx.output.explanation)  # type: ignore
+        if 0 < expl_diff:
+            score *= 1.0 - (float(expl_diff) / EXPLANATION_MIN_LEN)
 
         return score
 

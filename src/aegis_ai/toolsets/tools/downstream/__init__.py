@@ -1,7 +1,7 @@
 """Downstream catalog tools for SuggestManifestComponentAndState.
 
 Wraps bomq component lookups and Anitya project queries already used by
-``aegis_ai.features.cve.downstream``. Injected per-run only.
+``aegis_ai.features.cve.lib.downstream``. Injected per-run only.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ import logging
 from pydantic import Field
 from pydantic_ai import RunContext, Tool
 
-from aegis_ai.features.cve.downstream import (
+from aegis_ai.features.cve.lib.downstream import (
     query_anitya_projects,
     query_bomq_components,
 )

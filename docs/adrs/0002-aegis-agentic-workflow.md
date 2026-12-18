@@ -185,18 +185,11 @@ async def process_feature_workflow(feature, starting_input) -> Workflow:
         responsible_agent=context_agent,
         feature=feature,
     )
-    eval_step = WorkflowStep(
-        name="pii_analysis",
-        description="Perform PII analysis",
-        responsible_agent=workflow_agent,
-        feature=evaluation.IdentifyPII,
-    )
-
     feature_workflow = Workflow(
         name="FeatureWorkflow",
         description="Feature workflow.",
         aegis_agent=workflow_agent,
-        steps=[feature_step, eval_step],
+        steps=[feature_step],
     )
     return await process_workflow(feature_workflow, starting_input)
 ```
@@ -210,29 +203,23 @@ Tests for the above might look like:
 ```python
 async def test_workflow(allow_model_requests):
     feature_step = WorkflowStep(
-        name="component_intelligence",
-        description="Perform component intelligence feature",
+        name="suggest_impact",
+        description="Perform suggest impact feature",
         responsible_agent=context_agent,
-        feature=component.ComponentIntelligence,
-    )
-    eval_step = WorkflowStep(
-        name="pii_analysis",
-        description="Perform PII analysis",
-        responsible_agent=workflow_agent,
-        feature=evaluation.IdentifyPII,
+        feature=cve.SuggestImpact,
     )
 
     feature_workflow = Workflow(
         name="FeatureWorkflow",
         description="Feature workflow.",
         aegis_agent=workflow_agent,
-        steps=[feature_step, eval_step],
+        steps=[feature_step],
     )
 
     feature_workflow.shared_context["date"] = "01/07/2025"
 
     processed_workflow = await process_workflow(
-        feature_workflow, {"component_name": "wget"}
+        feature_workflow, {"cve_id": "CVE-2025-0725"}
     )
 
     logging.debug(processed_workflow)
@@ -242,7 +229,7 @@ async def test_workflow(allow_model_requests):
 
 async def test_workflow2(allow_model_requests):
     processed_workflow = await process_feature_workflow(
-        component.ComponentIntelligence, {"component_name": "wget"}
+        cve.SuggestImpact, {"cve_id": "CVE-2025-0725"}
     )
 
     logging.debug(processed_workflow)

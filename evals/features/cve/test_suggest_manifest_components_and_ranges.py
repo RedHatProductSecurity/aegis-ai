@@ -35,7 +35,7 @@ import pytest
 from pydantic_evals import Case
 from pydantic_evals.evaluators import EvaluationReason, Evaluator, EvaluatorContext
 
-from aegis_ai.features.cve.downstream import (
+from aegis_ai.features.cve.lib.downstream import (
     _ecosystem_event_intervals,
     _is_clear_rebuild,
     _is_compat,
@@ -104,7 +104,7 @@ BUILD_TYPES = {"rpm", "container", "maven", "generic"}
 ECOSYSTEMS = {"cargo", "gem", "golang", "maven", "npm", "pypi", "generic"}
 # Registries whose package name is the bare name: same-name rows for
 # several of these are parallel components, not conflicts (uv on pypi and
-# cargo). Mirrors _BARE_REGISTRY_ECOSYSTEMS in aegis_ai.features.cve.downstream.
+# cargo). Mirrors _BARE_REGISTRY_ECOSYSTEMS in aegis_ai.features.cve.lib.downstream.
 BARE_REGISTRY_ECOSYSTEMS = {"pypi", "cargo", "gem", "npm"}
 
 

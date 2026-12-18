@@ -30,7 +30,7 @@ from aegis_ai.agents import (
     rh_feature_agent,
 )
 from aegis_ai.data_models import CVEID, cveid_validator
-from aegis_ai.features import component, cve
+from aegis_ai.features import cve
 from aegis_ai.features.data_models import AegisAnswer
 from aegis_ai.request_context import OSIDB_ACCESS_TOKEN_KEY, get_request_scope
 from aegis_ai.toolsets.tools.osidb.osidb_client import (
@@ -336,8 +336,6 @@ cve_feature_registry: dict[str, type] = {
     "suggest-description": cve.SuggestDescriptionText,
     "suggest-statement": cve.SuggestStatementText,
     "suggest-affected-components": cve.SuggestAffectedComponents,
-    "identify-pii": cve.IdentifyPII,
-    "cvss-diff-explainer": cve.CVSSDiffExplainer,
     "quality-review": cve.QualityReview,
     "suggest-affected-packages": cve.SuggestAffectedPackages,
     "query-affected-components": cve.QueryAffectedComponents,
@@ -581,39 +579,6 @@ async def cve_analysis_with_body(
     )
 
 
-component_feature_registry: dict[str, type] = {
-    "component-intelligence": component.ComponentIntelligence,
-}
-ComponentFeatureName = Enum(
-    "ComponentFeatureName",
-    {name: name for name in component_feature_registry},
-    type=str,
-)
-
-
-@app.get(
-    f"/api/{AEGIS_REST_API_VERSION}/analysis/component",
-    response_class=JSONResponse,
-)
-async def component_analysis(
-    feature: ComponentFeatureName, component_name: str, detail: bool = False
-):
-    feature_name = feature.value
-    logging.info(feature_name)
-    if feature_name not in component_feature_registry:
-        raise HTTPException(
-            404, detail=f"Component feature '{feature_name}' not found."
-        )
-
-    FeatureClass = component_feature_registry[feature_name]
-
-    return await _exec_feature_response(
-        lambda: FeatureClass(agent=llm_agent).exec(component_name),
-        label=f"Component feature '{feature_name}'",
-        detail=detail,
-    )
-
-
 @app.get(
     f"/api/{AEGIS_REST_API_VERSION}/analysis/kpi/cve",
     summary="Get CVE Analysis KPI Metrics",
@@ -713,7 +678,7 @@ async def component_analysis(
 async def cve_kpi(
     feature: str = Query(
         ...,
-        description="Feature name to filter entries by. Valid values include: 'suggest-impact', 'suggest-cwe', 'suggest-description', 'suggest-statement', 'identify-pii', 'cvss-diff-explainer', 'quality-review', 'suggest-affected-components', or 'all' to get KPIs for all features.",
+        description="Feature name to filter entries by. Valid values include: 'suggest-impact', 'suggest-cwe', 'suggest-description', 'suggest-statement', 'quality-review', 'suggest-affected-components', or 'all' to get KPIs for all features.",
         examples=[
             "suggest-impact",
             "quality-review",

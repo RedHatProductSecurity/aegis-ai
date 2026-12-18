@@ -14,7 +14,7 @@ import click
 
 from aegis_ai import check_llm_status, config_logging, get_settings
 from aegis_ai.data_models import CVEID
-from aegis_ai.features import component, cve
+from aegis_ai.features import cve
 from aegis_ai.features.data_models import AegisAnswer
 from aegis_ai_cli import feature_agent, print_version
 
@@ -168,19 +168,6 @@ def _exec_feature(
     result = asyncio.run(_doit())
     if result:
         _print_output(result.output, markdown=markdown)
-
-
-@aegis_cli.command()
-@click.argument("cve_id", type=CVEID)
-@click.option(
-    "--markdown", "-m", is_flag=True, help="Output as markdown instead of JSON."
-)
-def identify_pii(cve_id, markdown):
-    """
-    Identify PII contained in CVE record.
-    """
-
-    _exec_feature(lambda: cve.IdentifyPII(cli_agent), cve_id, markdown=markdown)
 
 
 def _build_diagnostics(output) -> dict:
@@ -390,19 +377,6 @@ def suggest_statement(cve_id, markdown):
 @click.option(
     "--markdown", "-m", is_flag=True, help="Output as markdown instead of JSON."
 )
-def cvss_diff(cve_id, markdown):
-    """
-    CVSS Diff explainer.
-    """
-
-    _exec_feature(lambda: cve.CVSSDiffExplainer(cli_agent), cve_id, markdown=markdown)
-
-
-@aegis_cli.command()
-@click.argument("cve_id", type=CVEID)
-@click.option(
-    "--markdown", "-m", is_flag=True, help="Output as markdown instead of JSON."
-)
 def quality_review(cve_id, markdown):
     """
     Review quality of CVE flaw content against a weighted quality rubric (0.0-1.0 scale).
@@ -473,23 +447,6 @@ def query_affected_components(cve_id, markdown):
     """
 
     _exec_feature(lambda: cve.QueryAffectedComponents(), cve_id, markdown=markdown)
-
-
-@aegis_cli.command()
-@click.argument("component_name", type=str)
-@click.option(
-    "--markdown", "-m", is_flag=True, help="Output as markdown instead of JSON."
-)
-def component_intelligence(component_name, markdown):
-    """
-    Component intelligence.
-    """
-
-    _exec_feature(
-        lambda: component.ComponentIntelligence(public_feature_agent),
-        component_name,
-        markdown=markdown,
-    )
 
 
 @aegis_cli.command()
