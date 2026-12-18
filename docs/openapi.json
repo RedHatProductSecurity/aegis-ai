@@ -393,13 +393,6 @@
         "title": "CVESingleAnalysisRequest",
         "type": "object"
       },
-      "ComponentFeatureName": {
-        "enum": [
-          "component-intelligence"
-        ],
-        "title": "ComponentFeatureName",
-        "type": "string"
-      },
       "ErrorResponse": {
         "properties": {
           "detail": {
@@ -814,81 +807,6 @@
           }
         },
         "summary": "Home"
-      }
-    },
-    "/api/v1/analysis/component": {
-      "get": {
-        "operationId": "component_analysis_api_v1_analysis_component_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "feature",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/ComponentFeatureName"
-            }
-          },
-          {
-            "in": "query",
-            "name": "component_name",
-            "required": true,
-            "schema": {
-              "title": "Component Name",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "detail",
-            "required": false,
-            "schema": {
-              "default": false,
-              "title": "Detail",
-              "type": "boolean"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Too Many Requests"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unexpected error"
-          }
-        },
-        "summary": "Component Analysis"
       }
     },
     "/api/v1/analysis/cve": {

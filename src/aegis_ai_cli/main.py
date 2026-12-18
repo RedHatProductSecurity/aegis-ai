@@ -14,7 +14,7 @@ import click
 
 from aegis_ai import check_llm_status, config_logging, get_settings
 from aegis_ai.data_models import CVEID
-from aegis_ai.features import component, cve
+from aegis_ai.features import cve
 from aegis_ai.features.data_models import AegisAnswer
 from aegis_ai_cli import feature_agent, print_version
 
@@ -447,23 +447,6 @@ def query_affected_components(cve_id, markdown):
     """
 
     _exec_feature(lambda: cve.QueryAffectedComponents(), cve_id, markdown=markdown)
-
-
-@aegis_cli.command()
-@click.argument("component_name", type=str)
-@click.option(
-    "--markdown", "-m", is_flag=True, help="Output as markdown instead of JSON."
-)
-def component_intelligence(component_name, markdown):
-    """
-    Component intelligence.
-    """
-
-    _exec_feature(
-        lambda: component.ComponentIntelligence(public_feature_agent),
-        component_name,
-        markdown=markdown,
-    )
 
 
 @aegis_cli.command()
