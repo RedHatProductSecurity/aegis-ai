@@ -27,7 +27,7 @@ import json
 import sys
 from pathlib import Path
 
-from aegis_ai.features.cve.impact_mappings import SEVERITY_ORDER, score_to_band
+from aegis_ai.features.cve.lib.impact_mappings import SEVERITY_ORDER, score_to_band
 
 MEMORY_CORRUPTION_FLAGS = {
     "uaf",

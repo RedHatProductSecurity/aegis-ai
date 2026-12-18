@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from aegis_ai.features.cve.downstream import http_get_json as _live_http_get_json
+from aegis_ai.features.cve.lib.downstream import http_get_json as _live_http_get_json
 
 logger = logging.getLogger(__name__)
 
