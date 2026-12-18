@@ -203,10 +203,10 @@ Tests for the above might look like:
 ```python
 async def test_workflow(allow_model_requests):
     feature_step = WorkflowStep(
-        name="component_intelligence",
-        description="Perform component intelligence feature",
+        name="suggest_impact",
+        description="Perform suggest impact feature",
         responsible_agent=context_agent,
-        feature=component.ComponentIntelligence,
+        feature=cve.SuggestImpact,
     )
 
     feature_workflow = Workflow(
@@ -219,7 +219,7 @@ async def test_workflow(allow_model_requests):
     feature_workflow.shared_context["date"] = "01/07/2025"
 
     processed_workflow = await process_workflow(
-        feature_workflow, {"component_name": "wget"}
+        feature_workflow, {"cve_id": "CVE-2025-0725"}
     )
 
     logging.debug(processed_workflow)
@@ -229,7 +229,7 @@ async def test_workflow(allow_model_requests):
 
 async def test_workflow2(allow_model_requests):
     processed_workflow = await process_feature_workflow(
-        component.ComponentIntelligence, {"component_name": "wget"}
+        cve.SuggestImpact, {"cve_id": "CVE-2025-0725"}
     )
 
     logging.debug(processed_workflow)

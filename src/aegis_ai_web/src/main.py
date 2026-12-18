@@ -30,7 +30,7 @@ from aegis_ai.agents import (
     rh_feature_agent,
 )
 from aegis_ai.data_models import CVEID, cveid_validator
-from aegis_ai.features import component, cve
+from aegis_ai.features import cve
 from aegis_ai.features.data_models import AegisAnswer
 from aegis_ai.request_context import OSIDB_ACCESS_TOKEN_KEY, get_request_scope
 from aegis_ai.toolsets.tools.osidb.osidb_client import (
@@ -575,39 +575,6 @@ async def cve_analysis_with_body(
             cve_id, static_context=validated_input
         ),
         label=f"CVE feature '{feature_name}'",
-        detail=detail,
-    )
-
-
-component_feature_registry: dict[str, type] = {
-    "component-intelligence": component.ComponentIntelligence,
-}
-ComponentFeatureName = Enum(
-    "ComponentFeatureName",
-    {name: name for name in component_feature_registry},
-    type=str,
-)
-
-
-@app.get(
-    f"/api/{AEGIS_REST_API_VERSION}/analysis/component",
-    response_class=JSONResponse,
-)
-async def component_analysis(
-    feature: ComponentFeatureName, component_name: str, detail: bool = False
-):
-    feature_name = feature.value
-    logging.info(feature_name)
-    if feature_name not in component_feature_registry:
-        raise HTTPException(
-            404, detail=f"Component feature '{feature_name}' not found."
-        )
-
-    FeatureClass = component_feature_registry[feature_name]
-
-    return await _exec_feature_response(
-        lambda: FeatureClass(agent=llm_agent).exec(component_name),
-        label=f"Component feature '{feature_name}'",
         detail=detail,
     )
 

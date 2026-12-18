@@ -516,18 +516,7 @@ aegis suggest-description "CVE-2025-0725"
 
 **Best Practice:** Adapt suggested text based on your audience needs.
 
-### Use Case 4: Component Intelligence
-
-**Command:**
-```bash
-aegis component-intelligence "libcap"
-```
-
-**Expected Output:** Component metadata, security information, popularity scores, contributors.
-
-**Best Practice:** Use this to quickly understand component context before security analysis.
-
-### Use Case 5: Statement Generation
+### Use Case 4: Statement Generation
 
 **Command:**
 ```bash
@@ -538,7 +527,7 @@ aegis suggest-statement "CVE-2025-0725"
 
 **Best Practice:** Review and customize the statement to match your organization's communication style.
 
-### Use Case 6: CVE Flaw Content Quality Review
+### Use Case 5: CVE Flaw Content Quality Review
 
 **Command:**
 ```bash
@@ -622,9 +611,6 @@ aegis suggest-description "CVE-2025-0725"
 
 # Statement Generation
 aegis suggest-statement "CVE-2025-0725"
-
-# Component Intelligence
-aegis component-intelligence "libcap"
 
 # CVE Flaw Content Quality Review
 aegis quality-review "CVE-2025-0725"

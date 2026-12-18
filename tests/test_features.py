@@ -7,7 +7,7 @@ from pydantic_core import ValidationError
 
 from aegis_ai import get_settings
 from aegis_ai.agents import public_feature_agent, rh_feature_agent
-from aegis_ai.features import _extract_tools_used, component, cve
+from aegis_ai.features import _extract_tools_used, cve
 from aegis_ai.features.cve import QualityReview
 from aegis_ai.features.cve.data_models import (
     CATEGORY_WEIGHTS,
@@ -98,27 +98,6 @@ async def test_suggest_statement_with_test_model():
         suggeststatement.suggested_statement
         == "This issue has a low impact on Red Hat products as it only affects libcurl when used with zlib versions 1.2.0.3 or older, which are not widely present in affected Red Hat components. The vulnerability requires specific conditions for exploitation related to automatic gzip decompression."
     )
-
-
-@pytest.mark.asyncio
-async def test_component_intelligence_test_model():
-    test_name = "test_component_intelligence_test_model"
-
-    result = get_cached_response(test_name)
-
-    if not result:
-        llm_result = await component.ComponentIntelligence(rh_feature_agent).exec(
-            "curl"
-        )
-        result = llm_result.output.model_dump_json(indent=4)
-        cache_response(test_name, result)
-
-    componentintelligence = component.ComponentIntelligenceModel.model_validate_json(
-        result
-    )
-    assert isinstance(componentintelligence, component.ComponentIntelligenceModel)
-    assert componentintelligence.popularity_score == 1
-    assert componentintelligence.confidence == 0.95
 
 
 @pytest.mark.asyncio
