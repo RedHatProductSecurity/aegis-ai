@@ -753,7 +753,7 @@ class TestCveMultiAnalysis:
                 "/api/v1/analysis/cve",
                 json={
                     "cve_id": "CVE-2024-1234",
-                    "features": ["suggest-cwe", "identify-pii"],
+                    "features": ["suggest-cwe", "suggest-description"],
                 },
             )
         assert response.status_code == 200
@@ -761,7 +761,7 @@ class TestCveMultiAnalysis:
         assert data["results"]["suggest-cwe"] is None
         assert data["errors"]["suggest-cwe"]["error"] == "OSIDBFlawNotFoundError"
         assert "CVE-2024-1234" in data["errors"]["suggest-cwe"]["detail"]
-        assert data["results"]["identify-pii"] is not None
+        assert data["results"]["suggest-description"] is not None
 
     def test_invalid_feature_name(self):
         response = client.post(
