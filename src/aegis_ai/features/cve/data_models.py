@@ -463,18 +463,6 @@ class SuggestImpactModel(AegisFeatureModel):
         ),
     )
 
-    classifier_disagreement_rationale: str | None = Field(
-        default=None,
-        exclude=True,
-        description=(
-            "If the kernel_impact_tool predicted a DIFFERENT severity than your "
-            "assessment, explain why you disagree (e.g., 'classifier predicted "
-            "IMPORTANT but AV:P + s390-specific hardware limits real-world exposure "
-            "to MODERATE'). Leave empty/null when your impact matches the classifier "
-            "prediction or no classifier result is available."
-        ),
-    )
-
     _flags: list[str] = PrivateAttr(default_factory=list)
     _classifier_diagnostics: dict[str, Any] | None = PrivateAttr(default=None)
     _reconciliation_trace: str | None = PrivateAttr(default=None)

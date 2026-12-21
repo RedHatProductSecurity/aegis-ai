@@ -25,10 +25,8 @@ class feature_deps:
     # When set, the OSIDB flaw_tool uses this instead of calling OSIDB API.
     # Used when static_context already contains sufficient CVE data (e.g. from web API).
     static_context: Any | None = field(default=None)
-    # Set by SuggestImpact.exec (pre-run) or flaw_tool (at runtime) when OSIDB
-    # data indicates a kernel component.  Read by check_kernel_output to
-    # enforce kernel_impact_tool usage, and by the tool itself to gate
-    # non-kernel calls.
+    # Set by SuggestImpact.exec when OSIDB data indicates a kernel component.
+    # Read by the kernel_impact_tool to gate non-kernel calls.
     is_kernel_cve: bool = field(default=False)
     # Incremented by kernel_impact_tool each time the LLM invokes it.
     # check_kernel_output reads this: 0 means the LLM never called the tool

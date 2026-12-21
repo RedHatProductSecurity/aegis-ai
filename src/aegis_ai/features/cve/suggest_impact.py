@@ -5,7 +5,6 @@ from typing import Any
 import cvss
 
 import aegis_ai.toolsets.tools.osidb as osidb_tool
-from aegis_ai import get_settings
 from aegis_ai.data_models import CVEID
 from aegis_ai.features import Feature
 from aegis_ai.features.cve.data_models import (
@@ -17,7 +16,6 @@ from aegis_ai.features.cve.lib.impact_mappings import SEVERITY_ORDER, score_to_b
 from aegis_ai.features.cve.lib.input_builder import _build_cve_input
 from aegis_ai.features.cve.lib.kernel import (
     RULES_KERNEL_ADDENDUM,
-    check_kernel_output,
     is_kernel_component,
 )
 from aegis_ai.features.data_models import feature_deps
@@ -100,9 +98,6 @@ class SuggestImpact(Feature):
                     - Provide the vector and score first, then impact, then a concise explanation with metric-by-metric rationale.
                     - Keep explanations concise.
             """
-
-    def _check_output(self, result, deps) -> str | None:
-        return check_kernel_output(result.output, deps)
 
     @staticmethod
     def reconcile_severity(output, call_str) -> str:
@@ -394,8 +389,6 @@ class SuggestImpact(Feature):
         disabled_tools: set[str] | None = None,
     ):
         """Suggest overall impact, CVSS vector, and related fields for a CVE."""
-        use_kernel_classifier = get_settings().use_kernel_classifier
-
         use_static = (
             static_context
             and isinstance(static_context, dict)
@@ -414,19 +407,6 @@ class SuggestImpact(Feature):
 
         is_kernel = is_kernel_component(components)
 
-        # Eagerly run the kernel classifier so the result is available on
-        # deps for both the tool fast-path and post-processing.
-        # kernel_impact_tool will return this cached result instantly when
-        # the LLM calls it.
-        if use_kernel_classifier and is_kernel:
-            from aegis_ai.toolsets.tools.kernel_classifier import kernel_impact_classify
-
-            pre_clf = await kernel_impact_classify(
-                cve_id, static_context=resolved_static_context
-            )
-        else:
-            pre_clf = None
-
         exclude = [
             "affects",
             "impact",
@@ -439,18 +419,11 @@ class SuggestImpact(Feature):
             exclude_osidb_fields=exclude,
             static_context=resolved_static_context if use_static else None,
             is_kernel_cve=is_kernel,
-            classifier_attempted=use_kernel_classifier and is_kernel,
             extra_exclude_osidb_fields=extra_exclude_osidb_fields or [],
             disabled_tools=disabled_tools or set(),
         )
-        if pre_clf is not None:
-            deps.classifier_result = pre_clf
 
         output_schema = SuggestImpactModel.model_json_schema()
-        if not is_kernel:
-            output_schema.get("properties", {}).pop(
-                "classifier_disagreement_rationale", None
-            )
 
         prompt = AegisPrompt(
             user_instruction="Analyze the CVE JSON and derive a CVSS v3.1 base vector and score with metric-by-metric rationale from the perspective of Red Hat customers. Based on the score, select the impact (LOW/MODERATE/IMPORTANT/CRITICAL).",
@@ -480,7 +453,6 @@ class SuggestImpact(Feature):
 
         result = await self.guarded_run(prompt, **run_kwargs)
         call_str = f"{self.__class__.__name__}({cve_id})"
-        classifier_result = deps.classifier_result
 
         original_score = result.output.cvss3_score
         original_vector = result.output.cvss3_vector or ""
@@ -506,7 +478,6 @@ class SuggestImpact(Feature):
                 else None,
             )
 
-        result.output._classifier_diagnostics = classifier_result
         result.output._reconciliation_trace = trace
 
         return result
