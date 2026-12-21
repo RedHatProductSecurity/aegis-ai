@@ -1,5 +1,4 @@
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -8,17 +7,11 @@ from pydantic import BaseModel, Field
 @dataclass
 class feature_deps:
     """
-    A dataclass to hold feature data dependencies, including a dynamically
-    generated current datetime string.
-
     These deps are used to dynamically provide information to tooling.
     https://ai.pydantic.dev/dependencies/#defining-dependencies
 
     """
 
-    current_dt: str = field(
-        default_factory=lambda: datetime.now(tz=UTC).strftime("%Y-%m-%d %H:%M:%S"),
-    )
     exclude_osidb_fields: list[str] = field(
         default_factory=list,
     )
@@ -57,10 +50,6 @@ class feature_deps:
     extra_exclude_osidb_fields: list[str] = field(default_factory=list)
     # Tool names to hide from the agent for this run (eval-only, per-case).
     disabled_tools: set[str] = field(default_factory=set)
-
-
-class FeatureQueryInput(BaseModel):
-    query: str = Field(..., description="General LLM query.")
 
 
 class AegisFeatureModel(BaseModel):

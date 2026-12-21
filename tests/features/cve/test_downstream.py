@@ -23,7 +23,6 @@ from aegis_ai.features.cve.downstream import (
     align_manifest_search_keys,
     apply_usage_policy,
     attach_source_components,
-    collect_downstream,
     collect_downstream_candidates,
     drop_short_segments_of_kept_modules,
     drop_soft_label_rejects,
@@ -35,6 +34,7 @@ from aegis_ai.features.cve.downstream import (
     post_filter_manifest_entries,
     promote_reference_caller_modules,
     rejected_soft_label_names,
+    resolve_soft_label_rows,
     suppressed_short_path_names,
 )
 
@@ -53,7 +53,7 @@ def _collect(
     community=COMMUNITY,
     anitya=ANITYA,
 ):
-    """Run collect_downstream against a stub bomq/Anitya catalog."""
+    """Resolve soft-label rows from a stub bomq/Anitya catalog."""
     seen: list[str] = []
     projects = projects or {}
     packages = packages or {}
@@ -90,29 +90,32 @@ def _collect(
             return {"data": []}
         raise AssertionError(url)
 
-    result = collect_downstream(
+    gathered = collect_downstream_candidates(
         flaw,
         get_json=get_json,
         bomq_url=PRIMARY,
         bomq_community_url=community,
         anitya_url=anitya,
     )
-    return result, seen
+    rows = resolve_soft_label_rows(
+        gathered.candidates, gathered.rhcos_names, gathered.seeds
+    )
+    return rows, seen, gathered.tools_used
 
 
-def _names(result):
-    """Return non-RHCOS downstream row names from a collect result."""
-    return [row.name for row in result.rows if row.rhcos is None]
+def _names(rows):
+    """Return non-RHCOS downstream row names."""
+    return [row.name for row in rows if row.rhcos is None]
 
 
-def _by_name(result):
+def _by_name(rows):
     """Map non-RHCOS downstream rows by package name."""
-    return {row.name: row for row in result.rows if row.rhcos is None}
+    return {row.name: row for row in rows if row.rhcos is None}
 
 
 def test_openssl_keeps_github_project_and_compat():
     """Openssl keeps github project and compat packaging."""
-    result, _urls = _collect(
+    result, _urls, _ = _collect(
         {
             "components": ["openssl"],
             "title": "openssl vulnerability",
@@ -163,12 +166,11 @@ def test_openssl_keeps_github_project_and_compat():
     )
     assert _by_name(result)["openssl"].source_component == "openssl"
     assert _by_name(result)["compat-openssl11"].source_component == "openssl"
-    assert len(result.explanation) >= 80
 
 
 def test_libsoup_version_package_keeps_source_component():
     """Libsoup version package keeps the flaw seed as source_component."""
-    result, _urls = _collect(
+    result, _urls, _ = _collect(
         {
             "components": ["libsoup"],
             "comment_zero": "libsoup before 3 is a different soname",
@@ -202,7 +204,7 @@ def test_libsoup_version_package_keeps_source_component():
 
 def test_gdk_pixbuf_uses_the_non_registry_project():
     """Gdk pixbuf uses the non registry project."""
-    result, _urls = _collect(
+    result, _urls, _ = _collect(
         {"components": ["gdk-pixbuf"], "title": "gdk-pixbuf"},
         components={
             "gdk-pixbuf2": ["rpm"],
@@ -239,7 +241,7 @@ def test_gdk_pixbuf_uses_the_non_registry_project():
 
 def test_net_oauth_fedora_rename():
     """Net oauth fedora rename."""
-    result, _urls = _collect(
+    result, _urls, _ = _collect(
         {"components": ["Net-OAuth"], "title": "Net-OAuth"},
         components={"perl-Net-OAuth": ["rpm"]},
         projects={
@@ -262,7 +264,7 @@ def test_net_oauth_fedora_rename():
 
 def test_tomcat_keeps_anitya_and_drops_digit_prefixed_neighbors():
     """Tomcat keeps Anitya packaging; digit-prefixed JWS rebuilds are drops."""
-    result, urls = _collect(
+    result, urls, _ = _collect(
         {"components": ["tomcat"], "title": "tomcat"},
         components={
             "tomcat": ["rpm", "generic", "oci"],
@@ -308,7 +310,7 @@ def test_tomcat_keeps_anitya_and_drops_digit_prefixed_neighbors():
 
 def test_rclone_full_path_does_not_add_the_short_name():
     """Rclone full path does not add the short name."""
-    result, urls = _collect(
+    result, urls, _ = _collect(
         {"components": ["github.com/rclone/rclone"], "title": "rclone"},
         components={
             "github.com/rclone/rclone": ["golang", "generic"],
@@ -334,7 +336,7 @@ def test_rclone_full_path_does_not_add_the_short_name():
 
 def test_nuclei_short_rpm_when_the_module_path_is_absent():
     """Nuclei short rpm when the module path is absent."""
-    result, _urls = _collect(
+    result, _urls, _ = _collect(
         {
             "components": ["github.com/projectdiscovery/nuclei"],
             "title": "nuclei",
@@ -374,7 +376,7 @@ def test_nuclei_short_rpm_when_the_module_path_is_absent():
 
 def test_same_name_published_to_pypi_and_cargo_yields_two_rows():
     """uv cataloged as pypi and cargo keeps one row per registry (AEGIS-574)."""
-    result, _urls = _collect(
+    result, _urls, _ = _collect(
         {
             "components": ["uv"],
             "title": "uv: race in the progress bar",
@@ -386,11 +388,9 @@ def test_same_name_published_to_pypi_and_cargo_yields_two_rows():
     )
     names = _names(result)
     assert names.count("uv") == 2
-    keys = sorted(
-        (row.build_type, row.ecosystem) for row in result.rows if row.name == "uv"
-    )
+    keys = sorted((row.build_type, row.ecosystem) for row in result if row.name == "uv")
     assert keys == [(None, "cargo"), (None, "pypi")]
-    assert all(row.source_component == "uv" for row in result.rows if row.name == "uv")
+    assert all(row.source_component == "uv" for row in result if row.name == "uv")
 
 
 def test_registry_seed_beside_repo_path_keeps_registry_rows():
@@ -399,7 +399,7 @@ def test_registry_seed_beside_repo_path_keeps_registry_rows():
     The bare registry name is the package name on pypi/cargo; it must not
     be suppressed as shorthand of the repository-path co-seed.
     """
-    result, _urls = _collect(
+    result, _urls, _ = _collect(
         {
             "components": ["uv", "github.com/astral-sh/uv"],
             "title": "uv: TOCTOU in the wheel cache",
@@ -411,14 +411,14 @@ def test_registry_seed_beside_repo_path_keeps_registry_rows():
     )
     names = _names(result)
     assert names.count("uv") == 2
-    keys = sorted(row.ecosystem for row in result.rows if row.name == "uv")
+    keys = sorted(row.ecosystem for row in result if row.name == "uv")
     assert keys == ["cargo", "pypi"]
-    assert all(row.source_component == "uv" for row in result.rows if row.name == "uv")
+    assert all(row.source_component == "uv" for row in result if row.name == "uv")
 
 
 def test_scoped_npm_seed_short_name_stays_suppressed():
     """Bare xmldom beside @xmldom/xmldom is a different package, not exempt."""
-    result, _urls = _collect(
+    result, _urls, _ = _collect(
         {
             "components": ["xmldom", "@xmldom/xmldom"],
             "title": "xmldom misuse of uninitialized memory",
@@ -432,7 +432,7 @@ def test_scoped_npm_seed_short_name_stays_suppressed():
 
 def test_short_golang_seed_beside_repo_path_stays_suppressed():
     """golang hits of a bare short seed stay shorthand, not registry rows."""
-    result, _urls = _collect(
+    result, _urls, _ = _collect(
         {
             "components": ["rclone", "github.com/rclone/rclone"],
             "title": "rclone overflow",
@@ -451,7 +451,7 @@ def test_registry_seed_excludes_path_form_ecosystems_beside_repo_path():
     not a parallel registry row: with the path absent from the catalog,
     the baseline must still exclude the bare Go key (AEGIS-574).
     """
-    result, _urls = _collect(
+    result, _urls, _ = _collect(
         {
             "components": ["uv", "github.com/astral-sh/uv"],
             "title": "uv: TOCTOU in the wheel cache",
@@ -463,9 +463,9 @@ def test_registry_seed_excludes_path_form_ecosystems_beside_repo_path():
     )
     names = _names(result)
     assert names.count("uv") == 2
-    keys = sorted(row.ecosystem for row in result.rows if row.name == "uv")
+    keys = sorted(row.ecosystem for row in result if row.name == "uv")
     assert keys == ["cargo", "pypi"]
-    assert all(row.source_component == "uv" for row in result.rows if row.name == "uv")
+    assert all(row.source_component == "uv" for row in result if row.name == "uv")
 
 
 def test_bare_name_with_registry_and_go_hits_keeps_only_registry_rows():
@@ -474,7 +474,7 @@ def test_bare_name_with_registry_and_go_hits_keeps_only_registry_rows():
     Without a path co-seed there is no shorthand to suppress, but the bare
     golang hit still must not become a parallel row beside the pypi hit.
     """
-    result, _urls = _collect(
+    result, _urls, _ = _collect(
         {
             "components": ["uv"],
             "title": "uv: race in the progress bar",
@@ -483,13 +483,13 @@ def test_bare_name_with_registry_and_go_hits_keeps_only_registry_rows():
         projects={},
         packages={},
     )
-    rows = [row for row in result.rows if row.name == "uv"]
+    rows = [row for row in result if row.name == "uv"]
     assert [row.ecosystem for row in rows] == ["pypi"]
 
 
 def test_ion_java_is_empty():
     """Ion java is empty."""
-    result, _urls = _collect(
+    result, _urls, _ = _collect(
         {
             "components": ["software.amazon.ion/ion-java"],
             "title": "ion-java",
@@ -497,13 +497,12 @@ def test_ion_java_is_empty():
         },
         components={},
     )
-    assert result.rows == []
-    assert len(result.explanation) >= 80
+    assert result == []
 
 
 def test_scoped_npm_drops_the_bare_final_segment():
     """Scoped npm drops the bare final segment."""
-    result, urls = _collect(
+    result, urls, _ = _collect(
         {"components": ["xmldom", "@xmldom/xmldom"], "title": "xmldom"},
         components={
             "xmldom": ["npm"],
@@ -529,7 +528,7 @@ def test_scoped_npm_drops_the_bare_final_segment():
 
 def test_queries_use_example_hosts_and_skip_an_empty_community_catalog():
     """Queries use example hosts and skip an empty community catalog."""
-    _result, urls = _collect(
+    _, urls, _ = _collect(
         {"components": ["nginx"], "title": "nginx"},
         components={"nginx": ["rpm"]},
         community="",
@@ -538,7 +537,7 @@ def test_queries_use_example_hosts_and_skip_an_empty_community_catalog():
     assert all(url.startswith((PRIMARY, ANITYA)) for url in urls)
     assert not any(url.startswith(COMMUNITY) for url in urls)
 
-    _result, urls = _collect(
+    _, urls, _ = _collect(
         {"components": ["nginx"], "title": "nginx"},
         components={"nginx": ["rpm"]},
     )
@@ -562,16 +561,6 @@ def test_catalog_connection_errors_mark_catalog_unavailable():
     assert gathered.catalog_unavailable is True
     assert gathered.candidates == []
     assert "lookups failed" in gathered.explanation
-
-    result = collect_downstream(
-        {"components": ["nginx"], "title": "nginx"},
-        get_json=get_json,
-        bomq_url=PRIMARY,
-        bomq_community_url=COMMUNITY,
-        anitya_url=ANITYA,
-    )
-    assert result.rows == []
-    assert "lookups failed" in result.explanation
 
 
 def test_successful_empty_catalog_is_not_unavailable():
@@ -666,20 +655,20 @@ def test_kernel_does_not_query_catalogs():
     def get_json(_url):
         raise AssertionError("kernel flaws do not query catalogs")
 
-    result = collect_downstream(
+    gathered = collect_downstream_candidates(
         {"components": ["kernel"], "title": "kernel"},
         get_json=get_json,
         bomq_url=PRIMARY,
         bomq_community_url=COMMUNITY,
         anitya_url=ANITYA,
     )
-    assert result.rows == []
-    assert len(result.explanation) >= 80
+    assert gathered.candidates == []
+    assert gathered.tools_used == []
 
 
 def test_rhcos_hit_adds_a_companion_row():
     """Rhcos hit adds a companion row."""
-    result, _urls = _collect(
+    rows, _, tools_used = _collect(
         {"components": ["nginx"], "title": "nginx"},
         components={"nginx": ["rpm"]},
         rhcos={
@@ -693,11 +682,11 @@ def test_rhcos_hit_adds_a_companion_row():
             ]
         },
     )
-    companions = [row for row in result.rows if row.rhcos == "rpm"]
+    companions = [row for row in rows if row.rhcos == "rpm"]
     assert len(companions) == 1
     assert companions[0].name == "nginx"
     assert companions[0].build_type is None
-    assert "bomq_rhcos" in result.tools_used
+    assert "bomq_rhcos" in tools_used
 
 
 def test_entry_requires_exactly_one_search_key():
@@ -969,7 +958,7 @@ def test_catalog_query_names_add_reference_caller_token():
 
 def test_prometheus_reference_token_keeps_openshift_priv_and_rpms():
     """Prometheus reference token keeps openshift priv and rpms."""
-    result, urls = _collect(
+    result, urls, _ = _collect(
         {
             "components": ["github.com/prometheus/common"],
             "title": "Prometheus remote_write credential leak",
@@ -1016,7 +1005,7 @@ def test_prometheus_reference_token_keeps_openshift_priv_and_rpms():
 
 def test_ecosystem_component_versions_still_keep_openshift_priv_row():
     """Ecosystem soft-label keepers still emit source_component for the seed."""
-    result, _urls = _collect(
+    result, _urls, _ = _collect(
         {
             "components": ["github.com/prometheus/common"],
             "comment_zero": "Prometheus through 3.15.1 contains a credential leak.",
@@ -1049,7 +1038,7 @@ def test_ecosystem_component_versions_still_keep_openshift_priv_row():
 
 def test_multi_component_reference_rebuild_not_attributed_to_unrelated_seed():
     """Reference-only rebuild stays unattributed when several flaw seeds exist."""
-    result, _urls = _collect(
+    result, _urls, _ = _collect(
         {
             "components": [
                 "github.com/prometheus/common",
@@ -1086,7 +1075,7 @@ def test_multi_component_reference_rebuild_not_attributed_to_unrelated_seed():
 
 def test_digit_prefixed_product_rebuilds_are_not_clear_rebuild_keepers():
     """Digit-prefixed product rebuilds (JBCS) are packaging drops, not keepers."""
-    result, _urls = _collect(
+    result, _urls, _ = _collect(
         {"components": ["openssl"], "title": "openssl"},
         components={
             "openssl": ["rpm"],
@@ -1102,7 +1091,7 @@ def test_digit_prefixed_product_rebuilds_are_not_clear_rebuild_keepers():
 
 def test_sysroot_seed_subpackages_are_dropped_mingw_stays():
     """sysroot-*-glibc is a neighbor_rebuild drop; mingw-glibc stays."""
-    result, _urls = _collect(
+    result, _urls, _ = _collect(
         {"components": ["glibc"], "title": "glibc"},
         components={
             "glibc": ["rpm"],
@@ -1129,7 +1118,7 @@ def test_canonical_mingw_name_collapses_arch_prefixes():
 
 def test_mingw_arch_variants_collapse_to_single_mingw_keeper():
     """Catalog mingw32/mingw64/mingw variants emit one mingw- SRPM name."""
-    result, _urls = _collect(
+    result, _urls, _ = _collect(
         {"components": ["expat"], "title": "expat"},
         components={
             "expat": ["rpm"],
@@ -1148,7 +1137,7 @@ def test_mingw_arch_variants_collapse_to_single_mingw_keeper():
 
 def test_mingw32_only_catalog_emits_mingw_srpm_name():
     """Arch-only catalog hits still emit the OSIDB mingw- collection name."""
-    result, _urls = _collect(
+    result, _urls, _ = _collect(
         {"components": ["openssl"], "title": "openssl"},
         components={
             "openssl": ["rpm"],
@@ -1185,7 +1174,7 @@ def test_openshift_priv_fork_rebuild_matches_upstream_repo_seed():
     assert by_name["github.com/openshift-priv/prometheus"].soft_label == "fork_rebuild"
     assert by_name[patched].soft_label == "fork_rebuild"
 
-    result, _ = _collect(
+    result, _, _ = _collect(
         {"components": ["prometheus"], "title": "Prometheus"},
         components={
             "prometheus": ["rpm"],
@@ -1313,7 +1302,7 @@ def test_fluidsynth_plugins_are_neighbor_rebuild_rejects():
     assert "fluidsynth-libs" in rejected
     assert "fluidsynth" not in rejected
 
-    result, _ = _collect(
+    result, _, _ = _collect(
         {"components": ["FluidSynth"], "title": "FluidSynth"},
         components={
             "fluidsynth": ["rpm"],
@@ -1590,7 +1579,7 @@ def test_rejected_soft_label_names_skips_drop_hint_without_reason():
 
 def test_version_suffixed_catalog_name_is_kept():
     """Version suffixed catalog name is kept."""
-    result, _urls = _collect(
+    result, _urls, _ = _collect(
         {
             "components": ["openssl"],
             "upstream_data": {
@@ -1606,7 +1595,7 @@ def test_version_suffixed_catalog_name_is_kept():
 
 def test_dotted_version_packages_are_kept():
     """Fedora-style majors such as zabbix6.0 / OpenImageIO2.5 are version packages."""
-    result, _urls = _collect(
+    result, _urls, _ = _collect(
         {
             "components": ["zabbix"],
             "comment_zero": (
@@ -1631,7 +1620,7 @@ def test_dotted_version_packages_are_kept():
 
 def test_openimageio_dotted_version_package_kept():
     """Openimageio dotted version package is kept with the OpenImageIO seed."""
-    result, _urls = _collect(
+    result, _urls, _ = _collect(
         {
             "components": ["OpenImageIO"],
             "comment_zero": (
@@ -1656,7 +1645,7 @@ def test_openimageio_dotted_version_package_kept():
 
 def test_openexr_keeps_version_package_and_mingw_rebuild():
     """OpenEXR keeps case-rename seed, version package, and mingw rebuild."""
-    result, _urls = _collect(
+    result, _urls, _ = _collect(
         {
             "components": ["OpenEXR"],
             "comment_zero": (
@@ -1982,7 +1971,7 @@ def test_align_manifest_search_keys_dedupes_realigned_rows():
 
 def test_rows_carry_source_component_without_verdict():
     """Soft-label rows carry source_component and no affectedness field."""
-    result, _urls = _collect(
+    result, _urls, _ = _collect(
         {"components": ["nginx"], "title": "nginx"},
         components={"nginx": ["rpm"]},
     )

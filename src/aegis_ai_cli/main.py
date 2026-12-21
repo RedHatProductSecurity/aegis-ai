@@ -170,17 +170,21 @@ def _exec_feature(
         _print_output(result.output, markdown=markdown)
 
 
-@aegis_cli.command()
-@click.argument("cve_id", type=CVEID)
-@click.option(
-    "--markdown", "-m", is_flag=True, help="Output as markdown instead of JSON."
-)
-def identify_pii(cve_id, markdown):
-    """
-    Identify PII contained in CVE record.
-    """
+def _register_cve_command(name: str, factory: Callable, help_text: str) -> None:
+    @aegis_cli.command(name=name, help=help_text)
+    @click.argument("cve_id", type=CVEID)
+    @click.option(
+        "--markdown", "-m", is_flag=True, help="Output as markdown instead of JSON."
+    )
+    def command(cve_id, markdown):
+        _exec_feature(factory, cve_id, markdown=markdown)
 
-    _exec_feature(lambda: cve.IdentifyPII(cli_agent), cve_id, markdown=markdown)
+
+_register_cve_command(
+    "identify-pii",
+    lambda: cve.IdentifyPII(cli_agent),
+    "Identify PII contained in CVE record.",
+)
 
 
 def _build_diagnostics(output) -> dict:
@@ -223,7 +227,6 @@ def _build_diagnostics(output) -> dict:
         "impact_changed": orig_impact != output.impact if orig_impact else False,
         "original_impact": orig_impact,
         "final_impact": output.impact,
-        "explanation_revised": output._explanation_revised,
     }
 
     return data
@@ -293,9 +296,6 @@ def _print_impact_diagnostics(output) -> None:
         )
     else:
         lines.append("  Impact unchanged")
-    lines.append(
-        f"  Explanation revised: {'yes' if pp['explanation_revised'] else 'no'}"
-    )
 
     print("\n--- Pipeline Diagnostics ---", file=sys.stderr)
     print("\n".join(lines), file=sys.stderr)
@@ -338,141 +338,45 @@ def suggest_impact(cve_id, verbose, include_diagnostics, markdown):
             _print_impact_diagnostics(result.output)
 
 
-@aegis_cli.command()
-@click.argument("cve_id", type=CVEID)
-@click.option(
-    "--markdown", "-m", is_flag=True, help="Output as markdown instead of JSON."
+_register_cve_command("suggest-cwe", lambda: cve.SuggestCWE(cli_agent), "Suggest CWE.")
+_register_cve_command(
+    "suggest-description",
+    lambda: cve.SuggestDescriptionText(cli_agent),
+    "Suggest CVE description text.",
 )
-def suggest_cwe(cve_id, markdown):
-    """
-    Suggest CWE.
-    """
-
-    _exec_feature(lambda: cve.SuggestCWE(cli_agent), cve_id, markdown=markdown)
-
-
-@aegis_cli.command()
-@click.argument("cve_id", type=CVEID)
-@click.option(
-    "--markdown", "-m", is_flag=True, help="Output as markdown instead of JSON."
+_register_cve_command(
+    "suggest-statement",
+    lambda: cve.SuggestStatementText(cli_agent),
+    "Suggest CVE statement text.",
 )
-def suggest_description(cve_id, markdown):
-    """
-    Suggest CVE description text.
-    """
-
-    _exec_feature(
-        lambda: cve.SuggestDescriptionText(cli_agent),
-        cve_id,
-        markdown=markdown,
-    )
-
-
-@aegis_cli.command()
-@click.argument("cve_id", type=CVEID)
-@click.option(
-    "--markdown", "-m", is_flag=True, help="Output as markdown instead of JSON."
+_register_cve_command(
+    "cvss-diff", lambda: cve.CVSSDiffExplainer(cli_agent), "CVSS Diff explainer."
 )
-def suggest_statement(cve_id, markdown):
-    """
-    Suggest CVE statement text.
-    """
-
-    _exec_feature(
-        lambda: cve.SuggestStatementText(cli_agent),
-        cve_id,
-        markdown=markdown,
-    )
-
-
-@aegis_cli.command()
-@click.argument("cve_id", type=CVEID)
-@click.option(
-    "--markdown", "-m", is_flag=True, help="Output as markdown instead of JSON."
+_register_cve_command(
+    "quality-review",
+    lambda: cve.QualityReview(cli_agent),
+    "Review quality of CVE flaw content against a weighted quality rubric (0.0-1.0 scale).",
 )
-def cvss_diff(cve_id, markdown):
-    """
-    CVSS Diff explainer.
-    """
-
-    _exec_feature(lambda: cve.CVSSDiffExplainer(cli_agent), cve_id, markdown=markdown)
-
-
-@aegis_cli.command()
-@click.argument("cve_id", type=CVEID)
-@click.option(
-    "--markdown", "-m", is_flag=True, help="Output as markdown instead of JSON."
+_register_cve_command(
+    "suggest-affected-components",
+    lambda: cve.SuggestAffectedComponents(cli_agent),
+    "Suggest affected components for a CVE.",
 )
-def quality_review(cve_id, markdown):
-    """
-    Review quality of CVE flaw content against a weighted quality rubric (0.0-1.0 scale).
-    """
-
-    _exec_feature(lambda: cve.QualityReview(cli_agent), cve_id, markdown=markdown)
-
-
-@aegis_cli.command()
-@click.argument("cve_id", type=CVEID)
-@click.option(
-    "--markdown", "-m", is_flag=True, help="Output as markdown instead of JSON."
+_register_cve_command(
+    "suggest-affected-packages",
+    lambda: cve.SuggestAffectedPackages(cli_agent),
+    "Suggest affected source RPM packages for a CVE (LLM-driven).",
 )
-def suggest_affected_components(cve_id, markdown):
-    """
-    Suggest affected components for a CVE.
-    """
-
-    _exec_feature(
-        lambda: cve.SuggestAffectedComponents(cli_agent),
-        cve_id,
-        markdown=markdown,
-    )
-
-
-@aegis_cli.command()
-@click.argument("cve_id", type=CVEID)
-@click.option(
-    "--markdown", "-m", is_flag=True, help="Output as markdown instead of JSON."
+_register_cve_command(
+    "suggest-manifest-components-and-ranges",
+    lambda: cve.SuggestManifestComponentAndState(cli_agent),
+    "Suggest same-project downstream components and affectedness for a CVE.",
 )
-def suggest_affected_packages(cve_id, markdown):
-    """
-    Suggest affected source RPM packages for a CVE (LLM-driven).
-    """
-
-    _exec_feature(
-        lambda: cve.SuggestAffectedPackages(cli_agent),
-        cve_id,
-        markdown=markdown,
-    )
-
-
-@aegis_cli.command()
-@click.argument("cve_id", type=CVEID)
-@click.option(
-    "--markdown", "-m", is_flag=True, help="Output as markdown instead of JSON."
+_register_cve_command(
+    "query-affected-components",
+    lambda: cve.QueryAffectedComponents(),
+    "Query OSIDB for affected components (deterministic, no LLM).",
 )
-def suggest_manifest_components_and_ranges(cve_id, markdown):
-    """
-    Suggest same-project downstream components and affectedness for a CVE.
-    """
-
-    _exec_feature(
-        lambda: cve.SuggestManifestComponentAndState(cli_agent),
-        cve_id,
-        markdown=markdown,
-    )
-
-
-@aegis_cli.command()
-@click.argument("cve_id", type=CVEID)
-@click.option(
-    "--markdown", "-m", is_flag=True, help="Output as markdown instead of JSON."
-)
-def query_affected_components(cve_id, markdown):
-    """
-    Query OSIDB for affected components (deterministic, no LLM).
-    """
-
-    _exec_feature(lambda: cve.QueryAffectedComponents(), cve_id, markdown=markdown)
 
 
 @aegis_cli.command()

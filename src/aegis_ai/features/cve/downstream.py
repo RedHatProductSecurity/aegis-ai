@@ -4,9 +4,8 @@ Catalog gathering is deterministic: bomq components queries with
 ``exclude_subcomponents`` (seed plus reference-caller module paths and
 packaging tokens, narrowed when promiscuous), Anitya Fedora/EPEL names, then
 RHCOS presence checks for RPM keepers. Soft labels mark likely keepers and
-drop hints. Final keep/drop may be refined by an agent; ``collect_downstream``
-applies the soft-label rules deterministically for tests and fallbacks. Row
-affectedness is not computed here — ACE applies sibling ranges per
+drop hints. Final keep/drop may be refined by an agent. Row affectedness
+is not computed here — ACE applies sibling ranges per
 ``source_component``.
 """
 
@@ -139,13 +138,6 @@ class DownstreamRow:
     ecosystem: str | None = None
     rhcos: str | None = None
     source_component: str | None = None
-
-
-@dataclass
-class DownstreamResult:
-    rows: list[DownstreamRow] = field(default_factory=list)
-    tools_used: list[str] = field(default_factory=list)
-    explanation: str = ""
 
 
 @dataclass
@@ -515,39 +507,6 @@ def collect_downstream_candidates(
         advisory_text=advisory,
         promiscuous_hosts=promiscuous,
         explanation=_candidate_explanation(seeds, candidates, promiscuous),
-    )
-
-
-def collect_downstream(
-    flaw: dict[str, Any],
-    *,
-    get_json: Callable[[str], Any] | None = None,
-    bomq_url: str | None = None,
-    bomq_community_url: str | None = None,
-    anitya_url: str | None = None,
-) -> DownstreamResult:
-    """Return soft-label keepers for one flaw (deterministic baseline)."""
-    gathered = collect_downstream_candidates(
-        flaw,
-        get_json=get_json,
-        bomq_url=bomq_url,
-        bomq_community_url=bomq_community_url,
-        anitya_url=anitya_url,
-    )
-    if not gathered.seeds or not gathered.candidates:
-        return DownstreamResult(
-            tools_used=gathered.tools_used,
-            explanation=gathered.explanation or _empty_explanation(),
-        )
-    rows = resolve_soft_label_rows(
-        gathered.candidates,
-        gathered.rhcos_names,
-        gathered.seeds,
-    )
-    return DownstreamResult(
-        rows=rows,
-        tools_used=gathered.tools_used,
-        explanation=_explanation(gathered.seeds, rows),
     )
 
 
@@ -2840,23 +2799,6 @@ def _candidate_explanation(
     return (
         f"Catalog candidates for {seed_text} include soft-label keepers "
         f"{', '.join(keepers[:12])}.{note}"
-    )
-
-
-def _explanation(seeds: list[str], rows: list[DownstreamRow]) -> str:
-    """Human-readable summary of final downstream rows for one flaw."""
-    seed_text = ", ".join(seeds)
-    names = ", ".join(row.name for row in rows if row.rhcos is None)
-    if not names:
-        return (
-            f"No same-project downstream name was confirmed in the product or "
-            f"community catalogs for {seed_text}. Names that failed the rebuild, "
-            "subpackage, or catalog checks were left out."
-        )
-    return (
-        f"Downstream names for {seed_text} were taken from catalog rows and "
-        f"Fedora packages on the same upstream project: {names}. Subpackages, "
-        "unrelated rebuilds, and unconfirmed names were left out."
     )
 
 

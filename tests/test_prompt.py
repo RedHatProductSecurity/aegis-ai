@@ -1,5 +1,10 @@
-from aegis_ai.features.data_models import FeatureQueryInput
+from pydantic import BaseModel
+
 from aegis_ai.prompt import AegisPrompt
+
+
+class PromptContext(BaseModel):
+    query: str
 
 
 def test_prompt():
@@ -15,7 +20,7 @@ def test_prompt():
             * ensure birds considered are actually existing 'known' birds
             * do not make up new birds
         """,
-        context=FeatureQueryInput(
+        context=PromptContext(
             query="Blue beak, 2 wings with long feathers, yellow legs, spotted"
         ),
     )
