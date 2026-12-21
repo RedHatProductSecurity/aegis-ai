@@ -5,7 +5,7 @@ This module contains all data models and schemas related to the feedback feature
 including the Pydantic model for API requests and the canonical schema for logging.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -77,70 +77,40 @@ class Feedback(BaseModel):
 
 @dataclass(frozen=True)
 class FeedbackSchema:
-    """
-    Canonical schema for feedback log entries.
+    """Ordered feedback columns with optional legacy CSV compatibility."""
 
-    This schema defines the exact fields and their order for both:
-    - Pipe-delimited log format
-    - CSV export format
-
-    All fields must be present in both formats in the same order.
-    """
-
-    # Field names in order - set in __post_init__
-    FIELDS: list[str] = field(init=False)
-
-    def __post_init__(self):
-        # Use object.__setattr__ to set frozen dataclass field
-        object.__setattr__(
-            self,
-            "FIELDS",
-            [
-                "datetime",  # Timestamp with millisecond precision
-                "feature",  # Feature name (e.g., suggest-impact)
-                "cve_id",  # CVE identifier
-                "email",  # User email address
-                "actual",  # Actual value from system
-                "expected",  # Expected value from user
-                "request_time",  # Original request timestamp
-                "accept",  # User acceptance (True/False)
-                "rejection_comment",  # Comment provided when rejecting the result
-                "version",  # AEGIS version at time of feedback
-            ],
-        )
+    FIELDS: list[str]
+    optional_fields: frozenset[str] = frozenset()
+    allow_extra_fields: bool = False
 
     @property
     def field_names(self) -> list[str]:
-        """Get list of field names in order."""
         return self.FIELDS
 
     def validate_parsed_log(self, parsed_data: dict[str, str] | None) -> bool:
-        """
-        Validate that parsed log data contains exactly the schema fields with non-None values.
-
-        Args:
-            parsed_data: Dictionary from parse_log_line()
-
-        Returns:
-            True if valid, False otherwise
-        """
-        if parsed_data is None:
+        if parsed_data is None or any(value is None for value in parsed_data.values()):
             return False
-
-        parsed_fields = set(parsed_data.keys())
-        schema_fields = set(self.FIELDS)
-
-        # Check field names match
-        if parsed_fields != schema_fields:
-            return False
-
-        # Check that all values are strings (not None)
-        # CSV reader returns None for missing columns
-        return all(v is not None for v in parsed_data.values())
+        fields = set(self.FIELDS)
+        required = fields - self.optional_fields
+        return required <= parsed_data.keys() and (
+            self.allow_extra_fields or parsed_data.keys() <= fields
+        )
 
 
-# Singleton instance
-FEEDBACK_SCHEMA = FeedbackSchema()
+FEEDBACK_SCHEMA = FeedbackSchema(
+    [
+        "datetime",  # Timestamp with millisecond precision
+        "feature",  # Feature name (e.g., suggest-impact)
+        "cve_id",  # CVE identifier
+        "email",  # User email address
+        "actual",  # Actual value from system
+        "expected",  # Expected value from user
+        "request_time",  # Original request timestamp
+        "accept",  # User acceptance (True/False)
+        "rejection_comment",  # Comment provided when rejecting the result
+        "version",  # AEGIS version at time of feedback
+    ],
+)
 
 
 class ProgrammaticFeedback(BaseModel):
@@ -162,78 +132,22 @@ class ProgrammaticFeedback(BaseModel):
     submitted_value: str | None = Field("", max_length=5000)
 
 
-@dataclass(frozen=True)
-class ProgrammaticFeedbackSchema:
-    """
-    Canonical schema for programmatic feedback log entries.
-
-    This schema defines the exact fields and their order for CSV logging.
-    """
-
-    FIELDS: list[str] = field(init=False)
-
-    def __post_init__(self):
-        object.__setattr__(
-            self,
-            "FIELDS",
-            [
-                "datetime",  # Timestamp with millisecond precision
-                "feature",  # Feature name (e.g., suggest-impact)
-                "cve_id",  # CVE identifier
-                "email",  # User email address
-                "suggested_value",  # Value suggested by AI
-                "submitted_value",  # Value actually submitted by user
-                "acceptance_score",  # Score 0-1 or empty
-                "llmjudge_explanation",  # Explanation from LLMJudge for the score
-                "version",  # AEGIS version at time of feedback
-            ],
-        )
-
-    @property
-    def field_names(self) -> list[str]:
-        """Get list of field names in order."""
-        return self.FIELDS
-
-    def validate_parsed_log(self, parsed_data: dict[str, str] | None) -> bool:
-        """
-        Validate that parsed log data contains required schema fields.
-
-        This validation is lenient to support backward compatibility with old CSV files
-        that may be missing newer fields (like llmjudge_explanation). Missing fields
-        are tolerated and will be filled with empty strings during read operations.
-
-        Args:
-            parsed_data: Dictionary from parse_log_line()
-
-        Returns:
-            True if valid (contains all required fields), False otherwise
-        """
-        if parsed_data is None:
-            return False
-
-        # Required fields that must always be present
-        required_fields = {
-            "datetime",
-            "feature",
-            "cve_id",
-            "email",
-            "suggested_value",
-            "submitted_value",
-            "acceptance_score",
-            "version",
-        }
-
-        # Check that all required fields are present (but allow extra fields from new schema)
-        parsed_keys = set(parsed_data.keys())
-        if not required_fields.issubset(parsed_keys):
-            return False
-
-        # All present fields must have non-None values
-        return all(v is not None for v in parsed_data.values())
-
-
-# Singleton instance
-PROGRAMMATIC_FEEDBACK_SCHEMA = ProgrammaticFeedbackSchema()
+PROGRAMMATIC_FEEDBACK_SCHEMA = FeedbackSchema(
+    [
+        "datetime",  # Timestamp with millisecond precision
+        "feature",  # Feature name (e.g., suggest-impact)
+        "cve_id",  # CVE identifier
+        "email",  # User email address
+        "suggested_value",  # Value suggested by AI
+        "submitted_value",  # Value actually submitted by user
+        "acceptance_score",  # Score 0-1 or empty
+        "llmjudge_explanation",  # Explanation from LLMJudge for the score
+        "version",  # AEGIS version at time of feedback
+    ],
+    # Older CSV logs predate the explanation column.
+    optional_fields=frozenset({"llmjudge_explanation"}),
+    allow_extra_fields=True,
+)
 
 
 class BotFeatureKPI(BaseModel):
