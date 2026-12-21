@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.13"
 resolution-markers = [
     "python_full_version >= '3.15' and platform_python_implementation != 'PyPy'",
@@ -67,14 +67,6 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
-classifier-deps = [
-    { name = "imbalanced-learn" },
-    { name = "matplotlib" },
-    { name = "pandas" },
-    { name = "scikit-learn" },
-    { name = "seaborn" },
-    { name = "xgboost" },
-]
 ml-deps = [
     { name = "accelerate" },
     { name = "datasets" },
@@ -133,12 +125,10 @@ requires-dist = [
     { name = "fastmcp", specifier = ">=3.0.0" },
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "huggingface-hub", marker = "extra == 'ml-deps'", specifier = ">=0.8.0" },
-    { name = "imbalanced-learn", marker = "extra == 'classifier-deps'", specifier = ">=0.13.0" },
     { name = "imbalanced-learn", marker = "extra == 'ml-deps'", specifier = ">=0.13.0" },
     { name = "jinja2", specifier = ">=3.1.6" },
     { name = "koji", specifier = ">=1.35.0" },
     { name = "logfire", extras = ["fastapi", "httpx", "sqlite3"] },
-    { name = "matplotlib", marker = "extra == 'classifier-deps'", specifier = ">=3.10.5" },
     { name = "matplotlib", marker = "extra == 'ml-deps'", specifier = ">=3.10.5" },
     { name = "mcp-nvd", specifier = ">=0.0.1" },
     { name = "mcp-pypi", specifier = ">=2.7.1" },
@@ -146,7 +136,6 @@ requires-dist = [
     { name = "numpy", marker = "extra == 'ml-deps'", specifier = ">=2.3.2" },
     { name = "osidb-bindings", specifier = ">=5.13.0" },
     { name = "packageurl-python", specifier = ">=0.16.0" },
-    { name = "pandas", marker = "extra == 'classifier-deps'", specifier = ">=1.5.0" },
     { name = "pandas", marker = "extra == 'ml-deps'", specifier = ">=1.5.0" },
     { name = "platformdirs", specifier = ">=4.3.8" },
     { name = "pydantic", specifier = ">=2.12.4" },
@@ -156,9 +145,7 @@ requires-dist = [
     { name = "pytimeparse2", specifier = ">=1.7.1" },
     { name = "requests-gssapi", specifier = ">=1.4.0" },
     { name = "rich", specifier = ">=14.0.0" },
-    { name = "scikit-learn", marker = "extra == 'classifier-deps'", specifier = ">=1.1.0" },
     { name = "scikit-learn", marker = "extra == 'ml-deps'", specifier = ">=1.1.0" },
-    { name = "seaborn", marker = "extra == 'classifier-deps'", specifier = ">=0.13.2" },
     { name = "seaborn", marker = "extra == 'ml-deps'", specifier = ">=0.13.2" },
     { name = "torch", marker = "extra == 'ml-deps'", specifier = ">=2.13.0" },
     { name = "tqdm", marker = "extra == 'ml-deps'", specifier = ">=4.60.0" },
@@ -167,10 +154,9 @@ requires-dist = [
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.38.0" },
     { name = "wikipedia", specifier = ">=1.4.0" },
     { name = "wikipedia-mcp", specifier = ">=1.5.8" },
-    { name = "xgboost", marker = "extra == 'classifier-deps'", specifier = ">=1.7.0" },
     { name = "xgboost", marker = "extra == 'ml-deps'", specifier = ">=1.7.0" },
 ]
-provides-extras = ["classifier-deps", "ml-deps"]
+provides-extras = ["ml-deps"]
 
 [package.metadata.requires-dev]
 dev = [

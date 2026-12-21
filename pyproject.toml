@@ -74,10 +74,6 @@ ignore = [
 # match pytest's `pythonpath = ["."]` so ty can resolve `tests.*` imports
 extra-paths = ["."]
 
-[tool.ty.analysis]
-# xgboost is optional (`classifier_deps`); CI/default installs omit it
-allowed-unresolved-imports = ["xgboost.**"]
-
 [tool.logfire]
 ignore_no_config = true
 
@@ -148,21 +144,18 @@ Changelog = "https://github.com/RedHatProductSecurity/aegis-ai/blob/main/docs/CH
 Issues = "https://github.com/RedHatProductSecurity/aegis-ai/issues"
 
 [project.optional-dependencies]
-classifier_deps = [
-    "imbalanced-learn>=0.13.0",
-    "matplotlib>=3.10.5",
-    "pandas>=1.5.0",
-    "scikit-learn>=1.1.0",
-    "seaborn>=0.13.2",
-    "xgboost>=1.7.0",
-]
 ml_deps = [
-    "aegis-ai[classifier_deps]",
     "accelerate>=0.20.0",
     "datasets>=2.0.0",
     "huggingface-hub>=0.8.0",
+    "imbalanced-learn>=0.13.0",
+    "matplotlib>=3.10.5",
     "numpy>=2.3.2",
+    "pandas>=1.5.0",
+    "scikit-learn>=1.1.0",
+    "seaborn>=0.13.2",
     "torch>=2.13.0",
     "tqdm>=4.60.0",
     "transformers>=4.20.0",
+    "xgboost>=1.7.0",
 ]

@@ -78,7 +78,7 @@ jobs:
         uses: astral-sh/setup-uv@v10.4.2
 
       - name: Install dependencies (dev group)
-        run: uv sync --group dev --extra classifier_deps
+        run: uv sync --group dev
 
       - name: Run evaluation suite
         run: make eval
