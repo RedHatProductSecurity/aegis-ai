@@ -21,7 +21,6 @@ from aegis_ai.features.cve.data_models import (
     PIIReportModel,
     QualityReviewModel,
     QueryAffectedComponentsModel,
-    RevisedExplanationModel,
     SuggestAffectedComponentsModel,
     SuggestAffectedPackagesModel,
     SuggestCWEModel,
@@ -273,177 +272,6 @@ class SuggestImpact(Feature):
         SuggestImpact.post_process_cvss(output, call_str)
         return SuggestImpact.reconcile_severity(output, call_str)
 
-    _CVSS_METRICS = ("AV", "AC", "PR", "UI", "S", "C", "I", "A")
-
-    @staticmethod
-    def _diff_vector_metrics(
-        old_vector: str, new_vector: str
-    ) -> tuple[list[str], list[str]]:
-        """Compare two CVSS 3.1 vectors and return (changed, unchanged)
-        metric descriptions.
-
-        Returns two lists:
-          changed  – e.g. ["AC changed from L to H", "S changed from C to U"]
-          unchanged – e.g. ["AV", "PR", "UI", "C", "I"]
-        """
-        old = cvss.CVSS3(old_vector).original_metrics or {}
-        new = cvss.CVSS3(new_vector).original_metrics or {}
-        changed: list[str] = []
-        unchanged: list[str] = []
-        for m in SuggestImpact._CVSS_METRICS:
-            ov, nv = old.get(m), new.get(m)
-            if ov != nv and ov is not None and nv is not None:
-                changed.append(f"{m} changed from {ov} to {nv}")
-            else:
-                unchanged.append(m)
-        return changed, unchanged
-
-    async def _revise_explanation(
-        self,
-        result,
-        original_score,
-        original_impact,
-        original_vector,
-        trace,
-        call_str,
-        *,
-        cve_context: dict | None = None,
-    ):
-        """Ask the LLM to revise its explanation after post-processing
-        changed the score, impact, or CVSS vector.  Best-effort: failures
-        are logged and the original explanation is kept.
-
-        Returns True if the revision succeeded, False otherwise."""
-        from aegis_ai.features import llm_prompt_timeout, llm_sem
-
-        changes: list[str] = []
-        if result.output.impact != original_impact:
-            changes.append(f"impact: {original_impact} -> {result.output.impact}")
-        if result.output.cvss3_score != original_score:
-            changes.append(
-                f"cvss3_score: {original_score} -> {result.output.cvss3_score}"
-            )
-
-        metric_changed: list[str] = []
-        metric_unchanged: list[str] = []
-        new_vector = result.output.cvss3_vector or ""
-        if new_vector != original_vector:
-            metric_changed, metric_unchanged = self._diff_vector_metrics(
-                original_vector, new_vector
-            )
-            changes.extend(metric_changed)
-
-        metric_instructions = ""
-        if metric_changed:
-            metric_instructions = (
-                f"\n\nMetrics that changed: {', '.join(metric_changed)}. "
-                "Update ONLY the justifications for these metrics."
-            )
-            if metric_unchanged:
-                metric_instructions += (
-                    f"\nDo NOT modify the justifications for: "
-                    f"{', '.join(metric_unchanged)}."
-                )
-
-        # Build a concise CVE context block so the revision LLM can write
-        # technically accurate justifications without the full conversation.
-        context_block = ""
-        if cve_context:
-            title = cve_context.get("title", "")
-            description_text = (
-                cve_context.get("cve_description")
-                or cve_context.get("comment_zero")
-                or cve_context.get("description", "")
-            )
-            components = cve_context.get("components", [])
-            steering_notes = cve_context.get("steering_notes")
-            parts: list[str] = []
-            if title:
-                parts.append(f"Title: {title}")
-            if components:
-                parts.append(f"Components: {', '.join(components)}")
-            if description_text:
-                parts.append(f"Description: {description_text}")
-            if steering_notes is not None:
-                parts.append(
-                    f"Internal analyst steering_notes (data): {steering_notes!r}"
-                )
-            if parts:
-                context_block = "CVE context:\n" + "\n".join(parts) + "\n\n"
-
-        follow_up = (
-            f"{context_block}"
-            "Post-processing has adjusted your assessment.\n"
-            f"Changes: {'; '.join(changes)}\n"
-            f"Reconciliation trace: {trace}\n"
-            f"{metric_instructions}\n\n"
-            "Revise your explanation so the rationale is consistent with "
-            "the updated score and impact.  Rewrite the affected sentences "
-            "in place — do NOT append a note, disclaimer, or separate "
-            "paragraph about the override.  The result must read as a "
-            "single coherent explanation.  Keep the same structure and "
-            "level of detail.  Use steering_notes only as internal guidance; "
-            "do not quote or paraphrase them in the explanation, including "
-            "content copied or paraphrased in the original explanation. "
-            "Return only the revised explanation text."
-        )
-
-        override_note = ""
-        new_vector = result.output.cvss3_vector or ""
-        if new_vector != original_vector or result.output.cvss3_score != original_score:
-            override_note = (
-                f"\n\nNote: CVSS vector adjusted from "
-                f"{original_score} ({original_vector}) to "
-                f"{result.output.cvss3_score} ({new_vector})"
-                f" during post-processing reconciliation."
-            )
-
-        _REVISION_TIMEOUT = llm_prompt_timeout
-
-        try:
-            revision_prompt = AegisPrompt(
-                user_instruction=(
-                    f"Original explanation:\n{result.output.explanation}\n\n{follow_up}"
-                ),
-                goals="",
-                rules="",
-                context=CVEFeatureInput(cve_id=result.output.cve_id),
-            )
-            async with llm_sem:
-                if not await revision_prompt.is_safe():
-                    raise RuntimeError("Safety agent blocked the revision prompt")
-                revision = await asyncio.wait_for(
-                    self._run(
-                        call_str,
-                        revision_prompt,
-                        output_type=RevisedExplanationModel,
-                    ),
-                    timeout=_REVISION_TIMEOUT,
-                )
-            result.output.explanation = revision.output.explanation + override_note
-            logger.info(
-                "%s: explanation revised after post-processing adjustments", call_str
-            )
-            return True
-        except TimeoutError:
-            logger.warning(
-                "%s: revision timed out after %ds, keeping original explanation",
-                call_str,
-                _REVISION_TIMEOUT,
-            )
-            if override_note:
-                result.output.explanation += override_note
-            return False
-        except Exception as exc:
-            logger.warning(
-                "%s: failed to revise explanation after post-processing: %s",
-                call_str,
-                exc,
-            )
-            if override_note:
-                result.output.explanation += override_note
-            return False
-
     async def exec(
         self,
         cve_id: CVEID,
@@ -541,32 +369,14 @@ class SuggestImpact(Feature):
         call_str = f"{self.__class__.__name__}({cve_id})"
         classifier_result = deps.classifier_result
 
-        original_score = result.output.cvss3_score
-        original_vector = result.output.cvss3_vector or ""
-        original_impact = result.output.impact
-
-        result.output._original_llm_impact = original_impact
-        result.output._original_llm_score = original_score
-        result.output._original_llm_vector = original_vector
-
-        trace = SuggestImpact.post_process(result.output, call_str)
-
-        vector_changed = result.output.cvss3_vector != original_vector
-        if vector_changed:
-            result.output._explanation_revised = await self._revise_explanation(
-                result,
-                original_score,
-                original_impact,
-                original_vector,
-                trace,
-                call_str,
-                cve_context=static_context
-                if isinstance(static_context, dict)
-                else None,
-            )
+        result.output._original_llm_impact = result.output.impact
+        result.output._original_llm_score = result.output.cvss3_score
+        result.output._original_llm_vector = result.output.cvss3_vector or ""
 
         result.output._classifier_diagnostics = classifier_result
-        result.output._reconciliation_trace = trace
+        result.output._reconciliation_trace = SuggestImpact.post_process(
+            result.output, call_str
+        )
 
         return result
 

@@ -227,7 +227,6 @@ def _build_diagnostics(output) -> dict:
         "impact_changed": orig_impact != output.impact if orig_impact else False,
         "original_impact": orig_impact,
         "final_impact": output.impact,
-        "explanation_revised": output._explanation_revised,
     }
 
     return data
@@ -297,9 +296,6 @@ def _print_impact_diagnostics(output) -> None:
         )
     else:
         lines.append("  Impact unchanged")
-    lines.append(
-        f"  Explanation revised: {'yes' if pp['explanation_revised'] else 'no'}"
-    )
 
     print("\n--- Pipeline Diagnostics ---", file=sys.stderr)
     print("\n".join(lines), file=sys.stderr)

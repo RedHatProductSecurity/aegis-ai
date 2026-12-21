@@ -480,21 +480,10 @@ class SuggestImpactModel(AegisFeatureModel):
     _original_llm_impact: str | None = PrivateAttr(default=None)
     _original_llm_score: str | None = PrivateAttr(default=None)
     _original_llm_vector: str | None = PrivateAttr(default=None)
-    _explanation_revised: bool = PrivateAttr(default=False)
 
     def printable_outcome(self) -> str:
         """override the logging hook to print the resulting suggestion"""
         return f"{self.impact} {self.cvss3_score} {self.cvss3_vector}"
-
-
-class RevisedExplanationModel(BaseModel):
-    """Lightweight model for the follow-up LLM call that revises the
-    explanation after post-processing adjusted score or impact."""
-
-    explanation: str = Field(
-        ...,
-        description="Revised explanation consistent with the adjusted CVSS score and impact.",
-    )
 
 
 class SuggestCWEModel(AegisFeatureModel):
