@@ -1696,7 +1696,7 @@ class SuggestManifestComponentAndState(Feature):
         deps = feature_deps(
             cve_id=str(cve_id),
             exclude_osidb_fields=["affects"],
-            static_context=flaw if isinstance(flaw, dict) else None,
+            static_context=flaw,
         )
         prompt = AegisPrompt(
             user_instruction=(
@@ -1733,9 +1733,7 @@ class SuggestManifestComponentAndState(Feature):
                 cve_id=cve_id,
                 flaw_components=gathered.seeds,
                 advisory_text=gathered.advisory_text,
-                upstream_data=flaw.get("upstream_data")
-                if isinstance(flaw, dict)
-                else None,
+                upstream_data=flaw.get("upstream_data"),
                 downstream_candidates=gathered.to_prompt_dict(),
                 soft_label_baseline=[
                     {
@@ -1803,7 +1801,7 @@ class SuggestManifestComponentAndState(Feature):
         promoted, promotion_note = await asyncio.to_thread(
             promote_reference_caller_modules,
             output.manifest_components,
-            flaw if isinstance(flaw, dict) else {},
+            flaw,
             gathered.seeds,
             _confirm_catalog_name,
         )
@@ -1843,8 +1841,6 @@ class SuggestManifestComponentAndState(Feature):
 
     async def _ranges_for_flaw(self, flaw: dict[str, Any]) -> list[dict[str, Any]]:
         """Description-extract sibling ranges for seeds missing usable OSV."""
-        if not isinstance(flaw, dict):
-            return []
         pending = seeds_missing_version_ranges(flaw)
         extracts = (
             await self._extract_advisory_versions(flaw, pending) if pending else {}
