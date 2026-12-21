@@ -1,0 +1,11 @@
+{
+    "url": "{anitya}/api/project/304378",
+    "body": {
+        "packages": [
+            {
+                "distro": "openSUSE",
+                "package_name": "python-zabbix"
+            }
+        ]
+    }
+}
