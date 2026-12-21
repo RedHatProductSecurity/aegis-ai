@@ -183,14 +183,9 @@ if get_settings().use_osidb_component_tool:
 
 redhat_cve_toolset = CombinedToolset(redhat_cve_toolset_list)
 
-# Kernel-only tools (classifier + linux CVE lookup) for per-run injection
-# into SuggestImpact so non-impact features never see kernel tool descriptions.
+# Kernel-only tools (linux CVE lookup) for per-run injection into
+# SuggestImpact so non-impact features never see kernel tool descriptions.
 kernel_extra_toolset_list: list[AbstractToolset[Any]] = []
-
-if get_settings().use_kernel_classifier:
-    from aegis_ai.toolsets.tools.kernel_classifier import kernel_impact_tool
-
-    kernel_extra_toolset_list.append(FunctionToolset(tools=[kernel_impact_tool]))
 
 if get_settings().use_linux_cve_tool:
     from aegis_ai.toolsets.tools.kernel_cves import kernel_cve_tool

@@ -184,24 +184,6 @@ def _build_diagnostics(output) -> dict:
             "vector": orig_vector,
         }
 
-    diag = output._classifier_diagnostics
-    if diag and isinstance(diag, dict):
-        data["kernel_classifier"] = {
-            "xgboost_prediction": diag.get("raw_prediction"),
-            "after_cascade": diag.get("impact"),
-            "confidence": diag.get("confidence"),
-            "probabilities": diag.get("probabilities"),
-            "external_cvss_score": diag.get("cvss_score"),
-            "external_cvss_issuer": diag.get("cvss_issuer"),
-            "patches_analyzed": diag.get("patches_analyzed"),
-        }
-        active = diag.get("active_features")
-        if active:
-            data["patch_flags"] = sorted(active)
-            html_supp = diag.get("html_supplemented_flags")
-            if html_supp:
-                data["html_supplemented_flags"] = sorted(html_supp)
-
     trace = output._reconciliation_trace
     if trace:
         data["reconciliation_trace"] = trace
@@ -228,41 +210,6 @@ def _print_impact_diagnostics(output) -> None:
             f"  Impact: {llm_raw['impact'] or '?'} | Score: {llm_raw['score'] or '?'}"
             f" | Vector: {llm_raw['vector'] or '?'}"
         )
-        lines.append("")
-
-    clf = data.get("kernel_classifier")
-    if clf:
-        lines.append("Kernel Classifier")
-        lines.append(
-            f"  XGBoost prediction: {clf['xgboost_prediction'] or '?'}"
-            f" | After cascade rules: {clf['after_cascade'] or '?'}"
-        )
-        conf = clf.get("confidence") or 0.0
-        lines.append(f"  Confidence: {conf:.2f}")
-
-        probs = clf.get("probabilities")
-        if probs and isinstance(probs, dict):
-            prob_parts = [f"{k}={v:.2f}" for k, v in probs.items()]
-            lines.append(f"  Probabilities: {'  '.join(prob_parts)}")
-
-        ext_score = clf.get("external_cvss_score")
-        if ext_score:
-            issuer = clf.get("external_cvss_issuer") or ""
-            issuer_str = f" ({issuer})" if issuer else ""
-            lines.append(f"  External CVSS: {ext_score}{issuer_str}")
-
-        patches = clf.get("patches_analyzed")
-        if patches is not None:
-            lines.append(f"  Patches analyzed: {patches}")
-        lines.append("")
-
-    flags = data.get("patch_flags")
-    if flags:
-        lines.append("Patch Flags")
-        lines.append(f"  {', '.join(flags)}")
-        html_supp = data.get("html_supplemented_flags")
-        if html_supp:
-            lines.append(f"  (HTML-supplemented: {', '.join(html_supp)})")
         lines.append("")
 
     trace = data.get("reconciliation_trace")
