@@ -496,7 +496,7 @@ class SuggestImpact(Feature):
         deps = feature_deps(
             cve_id=str(cve_id),
             exclude_osidb_fields=exclude,
-            static_context=resolved_static_context if use_static else None,
+            static_context=resolved_static_context,
             is_kernel_cve=is_kernel,
             classifier_attempted=use_kernel_classifier and is_kernel,
             extra_exclude_osidb_fields=extra_exclude_osidb_fields or [],

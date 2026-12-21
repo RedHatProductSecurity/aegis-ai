@@ -475,7 +475,6 @@ class SuggestImpactModel(AegisFeatureModel):
         ),
     )
 
-    _flags: list[str] = PrivateAttr(default_factory=list)
     _classifier_diagnostics: dict[str, Any] | None = PrivateAttr(default=None)
     _reconciliation_trace: str | None = PrivateAttr(default=None)
     _original_llm_impact: str | None = PrivateAttr(default=None)
