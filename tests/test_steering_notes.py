@@ -75,7 +75,6 @@ async def test_public_text_prompts_keep_steering_notes_internal(
     components,
 ):
     monkeypatch.setattr(get_settings(), "safety_enabled", False)
-    monkeypatch.setattr(get_settings(), "use_kernel_classifier", False)
     notes = (
         "Private analyst note: inspect the optional frame decoder.\n"
         "Keep the analyst's draft internal."
