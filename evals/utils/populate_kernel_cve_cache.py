@@ -34,24 +34,48 @@ import asyncio
 import csv
 import json
 import logging
+import os
 import re
 import sys
 from pathlib import Path
 
 import httpx
 
-from aegis_ai.kernel_classifier import HTML_COMMIT_URL_TEMPLATES, PATCH_URL_TEMPLATES
-from aegis_ai.kernel_classifier.html import strip_html
 from aegis_ai.toolsets.tools.kernel_cves import LINUXCVEToolResponse, kernel_cve_lookup
 from evals.utils.kernel_cve_context_cache import (
     CACHE_MISSES_FILE,
     KERNEL_CVE_CACHE_DIR,
 )
-from evals.utils.kernel_patch_cache import (
-    KERNEL_PATCH_CACHE_DIR,
-    MIN_HTML_SIZE,
-    MIN_PATCH_SIZE,
+
+PATCH_URL_TEMPLATES = [
+    "https://github.com/gregkh/linux/commit/{hash}.patch",
+    "https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/patch/?id={hash}",
+    "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/patch/?id={hash}",
+    "https://git.kernel.org/pub/scm/linux/kernel/git/next/linux-next.git/patch/?id={hash}",
+]
+
+HTML_COMMIT_URL_TEMPLATES = [
+    "https://github.com/gregkh/linux/commit/{hash}",
+    "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/commit/?id={hash}",
+]
+
+KERNEL_PATCH_CACHE_DIR = Path(
+    os.getenv("KERNEL_PATCH_CACHE_DIR", "evals/kernel_patch_cache")
 )
+MIN_PATCH_SIZE = 100
+MIN_HTML_SIZE = 200
+
+
+def _strip_html(raw: str) -> str:
+    """Strip HTML to plain text."""
+    s = re.sub(
+        r"<script[^>]*>.*?</script[^>]*>", " ", raw, flags=re.DOTALL | re.IGNORECASE
+    )
+    s = re.sub(r"<style[^>]*>.*?</style[^>]*>", " ", s, flags=re.DOTALL | re.IGNORECASE)
+    s = re.sub(r"<[^>]+>", " ", s, flags=re.DOTALL | re.IGNORECASE)
+    s = re.sub(r"\s+", " ", s, flags=re.DOTALL | re.IGNORECASE)
+    return s
+
 
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s  %(levelname)-7s  %(message)s"
@@ -269,7 +293,7 @@ async def _fetch_artifacts(hashes: set[str], kind: str) -> None:
                 and existing_html.exists()
                 and existing_html.stat().st_size > cfg.min_size
             ):
-                text = strip_html(existing_html.read_text())
+                text = _strip_html(existing_html.read_text())
                 (text_dir / f"{h}.txt").write_text(text)
                 log.info("  text/ written from existing HTML")
                 continue
@@ -282,7 +306,7 @@ async def _fetch_artifacts(hashes: set[str], kind: str) -> None:
                     if resp.status_code == 200 and len(resp.text) > cfg.min_size:
                         (out_dir / f"{h}{cfg.ext}").write_text(resp.text)
                         if text_dir is not None:
-                            (text_dir / f"{h}.txt").write_text(strip_html(resp.text))
+                            (text_dir / f"{h}.txt").write_text(_strip_html(resp.text))
                         log.info("  cached from %s", url.split("/")[2])
                         fetched = True
                         break

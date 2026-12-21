@@ -1,9 +1,7 @@
 """Shared OSIDB ground-truth normalization for the kernel eval CSV tools.
 
 Used by evals/features/cve/generate_kernel_eval_csv.py and
-scripts/update_kernel_eval_csv.py. The runtime kernel classifier
-(src/aegis_ai/kernel_classifier) keeps its own copy on purpose: it
-prefers NIST scores, while eval ground truth prefers Red Hat's.
+scripts/update_kernel_eval_csv.py.
 """
 
 # Issuer preference for picking the best CVSS 3.x score; Red Hat's own

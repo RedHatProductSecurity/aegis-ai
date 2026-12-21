@@ -69,13 +69,6 @@ from evals.utils.kernel_cve_context_cache import (
     kernel_cve_cache_lookup,
     write_misses_report,
 )
-from evals.utils.kernel_patch_cache import (
-    cached_fetch_commit_html,
-    cached_fetch_patches,
-    html_cache_misses,
-    patch_cache_misses,
-    write_patch_cache_misses_report,
-)
 from evals.utils.osidb_cache import (
     cache_misses as osidb_cache_misses,
 )
@@ -127,24 +120,6 @@ def _patch_kernel_cve_lookup(_monkeypatch_session):
 
     _monkeypatch_session.setattr(
         kernel_cves_mod, "kernel_cve_lookup", kernel_cve_cache_lookup
-    )
-
-
-@pytest.fixture(scope="session", autouse=True)
-def _patch_kernel_patch_fetch(_monkeypatch_session):
-    """Route patch/HTML fetches through the disk cache during evals.
-
-    Closes the R1 violation: ``_fetch_patches`` and ``_fetch_commit_html``
-    would otherwise make live HTTP requests to git.kernel.org and GitHub.
-    The cache is populated offline by ``populate_kernel_cve_cache.py``.
-    """
-    from aegis_ai.kernel_classifier import KernelImpactClassifier
-
-    _monkeypatch_session.setattr(
-        KernelImpactClassifier, "_fetch_patches", cached_fetch_patches
-    )
-    _monkeypatch_session.setattr(
-        KernelImpactClassifier, "_fetch_commit_html", cached_fetch_commit_html
     )
 
 
@@ -297,16 +272,6 @@ def pytest_sessionfinish(session, exitstatus):
             "run populate_kernel_cve_cache.py to fill them",
             len(cache_misses),
             misses_file,
-        )
-
-    patch_misses_file = write_patch_cache_misses_report()
-    if patch_misses_file:
-        total = len(patch_cache_misses) + len(html_cache_misses)
-        logging.warning(
-            "[kernel_patch_cache] %d cache miss(es) written to %s — "
-            "run populate_kernel_cve_cache.py to fill them",
-            total,
-            patch_misses_file,
         )
 
     ghsa_misses_file = write_ghsa_misses_report()

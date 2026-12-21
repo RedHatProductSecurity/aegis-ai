@@ -3,17 +3,12 @@
 Reads ``kernel_eval_results.json`` (produced by the kernel eval test) and
 generates a structured diagnostic report that surfaces:
 
-  1. **Escalation floor overrides** — cases where the XGBoost classifier's
-     escalation floor changed the LLM's output, classified as *helpful*
-     (moved closer to expected) or *harmful* (moved further away).
-  2. **Low-confidence classifier overrides** — floor overrides driven by
-     XGBoost predictions with < 60% confidence on benign feature sets.
-  3. **Impact disagreements** — any case where the final predicted impact
+  1. **Impact disagreements** — any case where the final predicted impact
      differs from the expected ground truth, with the full signal chain
-     (LLM CVSS → CVSS-band impact → classifier label → final output).
-  4. **CVSS anchoring risk** — flags cases where the LLM's CVSS vector
-     matches the classifier's cascade CVSS exactly despite the RH vector
-     being excluded, suggesting possible NVD/NIST anchoring.
+     (LLM CVSS → CVSS-band impact → final output).
+  2. **CVSS anchoring risk** — flags cases where the LLM's CVSS vector
+     matches external CVSS exactly despite the RH vector being excluded,
+     suggesting possible NVD/NIST anchoring.
 
 Usage::
 
