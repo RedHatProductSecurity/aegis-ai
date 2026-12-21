@@ -267,60 +267,11 @@ class SuggestImpact(Feature):
         output.impact = final
         return trace
 
-    _BAND_SCORE_FLOOR: dict[str, float] = {  # noqa: RUF012
-        "CRITICAL": 9.1,
-        "IMPORTANT": 7.1,
-        "MODERATE": 4.0,
-        "LOW": 0.1,
-    }
-
-    @staticmethod
-    def align_score_to_impact(output, call_str) -> None:
-        """Bump CVSS score to the band floor when reconciliation moved
-        impact above the score's natural band.
-
-        Only called when reconciliation actually changed the impact, so
-        LLM-originated mismatches that reconciliation left alone are not
-        touched here.
-        """
-        try:
-            score = float(output.cvss3_score)
-        except (ValueError, TypeError):
-            return
-
-        band = score_to_band(score)
-        if band is None or band == output.impact:
-            return
-
-        sev = SEVERITY_ORDER
-        impact_rank = sev.get(output.impact, 99)
-        band_rank = sev.get(band, 99)
-
-        if impact_rank < band_rank:
-            floor = SuggestImpact._BAND_SCORE_FLOOR.get(output.impact)
-            if floor is not None:
-                logger.info(
-                    "%s: bumping cvss3_score %.1f -> %.1f to align with "
-                    "reconciled impact %s (was band %s)",
-                    call_str,
-                    score,
-                    floor,
-                    output.impact,
-                    band,
-                )
-                output.cvss3_score = f"{floor}"
-
     @staticmethod
     def post_process(output, call_str):
-        """Run CVSS post-processing and kernel-impact adjustments on the result."""
+        """Reconcile the score with the vector, then the impact with the score."""
         SuggestImpact.post_process_cvss(output, call_str)
-        pre_reconcile_impact = output.impact
-        trace = SuggestImpact.reconcile_severity(output, call_str)
-
-        if output.impact != pre_reconcile_impact:
-            SuggestImpact.align_score_to_impact(output, call_str)
-
-        return trace
+        return SuggestImpact.reconcile_severity(output, call_str)
 
     _CVSS_METRICS = ("AV", "AC", "PR", "UI", "S", "C", "I", "A")
 

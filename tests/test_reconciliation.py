@@ -1,7 +1,6 @@
 """Unit tests for severity reconciliation and post-processing.
 
-Covers the LLM self-consistency reconciliation path and
-score-to-impact band alignment.
+Covers LLM self-consistency checks and preservation of vector-derived scores.
 """
 
 import ast
@@ -73,49 +72,6 @@ class TestReconcileSeverity:
         assert out.impact == "MODERATE"
 
 
-# ── Score-to-impact band alignment ───────────────────────────────────
-
-
-class TestAlignScoreToImpact:
-    """align_score_to_impact bumps the CVSS score to the band floor when
-    reconciliation moved impact above the score's natural band."""
-
-    def test_bumps_score_moderate_to_important(self):
-        out = SimpleNamespace(impact="IMPORTANT", cvss3_score="5.5")
-        SuggestImpact.align_score_to_impact(out, "t")
-        assert float(out.cvss3_score) == 7.1
-
-    def test_bumps_score_low_to_moderate(self):
-        out = SimpleNamespace(impact="MODERATE", cvss3_score="2.3")
-        SuggestImpact.align_score_to_impact(out, "t")
-        assert float(out.cvss3_score) == 4.0
-
-    def test_bumps_score_low_to_important(self):
-        out = SimpleNamespace(impact="IMPORTANT", cvss3_score="3.5")
-        SuggestImpact.align_score_to_impact(out, "t")
-        assert float(out.cvss3_score) == 7.1
-
-    def test_bumps_score_to_critical(self):
-        out = SimpleNamespace(impact="CRITICAL", cvss3_score="8.0")
-        SuggestImpact.align_score_to_impact(out, "t")
-        assert float(out.cvss3_score) == 9.1
-
-    def test_no_change_when_already_in_band(self):
-        out = SimpleNamespace(impact="MODERATE", cvss3_score="5.5")
-        SuggestImpact.align_score_to_impact(out, "t")
-        assert out.cvss3_score == "5.5"
-
-    def test_no_change_when_impact_less_severe(self):
-        out = SimpleNamespace(impact="LOW", cvss3_score="5.5")
-        SuggestImpact.align_score_to_impact(out, "t")
-        assert out.cvss3_score == "5.5"
-
-    def test_invalid_score_no_crash(self):
-        out = SimpleNamespace(impact="MODERATE", cvss3_score="bad")
-        SuggestImpact.align_score_to_impact(out, "t")
-        assert out.cvss3_score == "bad"
-
-
 # ── Post-processing integration ───────────────────────────────────
 
 
@@ -134,8 +90,8 @@ class TestPostProcess:
         assert out.impact == "MODERATE"
         assert out.cvss3_score == "5.5"
 
-    def test_score_bumped_after_reconciliation(self):
-        """When reconciliation escalates impact, score is bumped to band floor."""
+    def test_reconciliation_preserves_vector_derived_score(self):
+        """Reconciliation raises impact to IMPORTANT and keeps the score at 7.5."""
         out = _output(impact="LOW", cvss_score="7.5", cvss_vector=_VEC_BASE)
         SuggestImpact.post_process(out, "t")
         assert out.impact == "IMPORTANT"
