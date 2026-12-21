@@ -45,8 +45,7 @@ jobs:
       # (if unset, all of them need to succeed)
       AEGIS_EVALS_MIN_PASSED: ${{ vars.AEGIS_EVALS_MIN_PASSED }}
 
-      # kernel classifier
-      AEGIS_USE_KERNEL_CLASSIFIER: ${{ vars.AEGIS_USE_KERNEL_CLASSIFIER }}
+      # kernel CVE tool
       AEGIS_USE_LINUX_CVE_TOOL_CONTEXT: ${{ vars.AEGIS_USE_LINUX_CVE_TOOL_CONTEXT }}
 
       # build system (Brew/bomq binary RPM lookup)

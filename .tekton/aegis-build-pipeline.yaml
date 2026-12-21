@@ -810,8 +810,6 @@ spec:
                     secretKeyRef:
                       name: gemini-key
                       key: token
-                - name: AEGIS_USE_KERNEL_CLASSIFIER
-                  value: "false"
                 # build system (Brew/bomq binary RPM lookup)
                 - name: AEGIS_USE_BUILD_SYSTEM_TOOL_CONTEXT
                   value: "true"
