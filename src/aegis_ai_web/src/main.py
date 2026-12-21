@@ -29,7 +29,7 @@ from aegis_ai.agents import (
     public_feature_agent,
     rh_feature_agent,
 )
-from aegis_ai.data_models import CVEID, cveid_validator
+from aegis_ai.data_models import CVEID
 from aegis_ai.features import component, cve
 from aegis_ai.features.data_models import AegisAnswer
 from aegis_ai.request_context import OSIDB_ACCESS_TOKEN_KEY, get_request_scope
@@ -451,20 +451,10 @@ async def _exec_feature_response(
 )
 async def cve_analysis(feature: CVEFeatureName, cve_id: CVEID, detail: bool = False):
     feature_name = feature.value
-    if feature_name not in cve_feature_registry:
-        raise HTTPException(404, detail=f"CVE feature '{feature_name}' not found.")
-
     FeatureClass = cve_feature_registry[feature_name]
 
-    try:
-        validated_input = cveid_validator.validate_python(cve_id)
-    except Exception as e:
-        msg = f"Invalid input for CVE feature '{feature_name}'"
-        log_exception_safely(e, msg)
-        raise HTTPException(status_code=422, detail=msg)
-
     return await _exec_feature_response(
-        lambda: FeatureClass(agent=llm_agent).exec(validated_input),
+        lambda: FeatureClass(agent=llm_agent).exec(cve_id),
         label=f"CVE feature '{feature_name}'",
         detail=detail,
     )
@@ -559,8 +549,6 @@ async def cve_analysis_with_body(
     selected_agent = _resolve_agent(request_body.agent)
 
     feature_name = feature.value
-    if feature_name not in cve_feature_registry:
-        raise HTTPException(404, detail=f"CVE feature '{feature_name}' not found.")
     FeatureClass = cve_feature_registry[feature_name]
 
     validated_input = request_body.model_dump(exclude={"agent"}, exclude_unset=True)
@@ -600,11 +588,6 @@ async def component_analysis(
 ):
     feature_name = feature.value
     logging.info(feature_name)
-    if feature_name not in component_feature_registry:
-        raise HTTPException(
-            404, detail=f"Component feature '{feature_name}' not found."
-        )
-
     FeatureClass = component_feature_registry[feature_name]
 
     return await _exec_feature_response(
