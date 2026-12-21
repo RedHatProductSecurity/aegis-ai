@@ -124,6 +124,14 @@ class FeedbackLogger:
                 # Release lock
                 fcntl.flock(csvfile.fileno(), fcntl.LOCK_UN)
 
+    def normalize_row(self, row: dict[str, str]) -> bool:
+        """Validate a row before filling columns absent from legacy logs."""
+        if not self._schema.validate_parsed_log(row):
+            return False
+        for field in self._schema.field_names:
+            row.setdefault(field, "")
+        return True
+
     def read(self) -> list[dict[str, str]]:
         """
         Read and parse feedback log entries from CSV file.
@@ -146,13 +154,7 @@ class FeedbackLogger:
                 try:
                     reader = csv.DictReader(csvfile)
                     for row in reader:
-                        # Validate entry matches schema
-                        if self._schema.validate_parsed_log(row):
-                            # Normalize old entries by adding missing fields
-                            for field in self._schema.field_names:
-                                if field not in row:
-                                    row[field] = ""
-
+                        if self.normalize_row(row):
                             # Normalize accept field to lowercase
                             if row.get("accept"):
                                 row["accept"] = row["accept"].lower()
@@ -208,16 +210,9 @@ class FeedbackLogger:
             try:
                 # Read all entries while holding the lock
                 csvfile.seek(0)
-                reader = csv.DictReader(csvfile)
-                entries = []
-                for row in reader:
-                    # Validate entry matches schema
-                    if self._schema.validate_parsed_log(row):
-                        # Normalize old entries by adding missing fields
-                        for field in self._schema.field_names:
-                            if field not in row:
-                                row[field] = ""
-                        entries.append(row)
+                entries = [
+                    row for row in csv.DictReader(csvfile) if self.normalize_row(row)
+                ]
 
                 # Find and update the matching entry
                 updated = False
