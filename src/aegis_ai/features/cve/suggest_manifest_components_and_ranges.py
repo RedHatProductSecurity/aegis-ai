@@ -3,7 +3,7 @@ import logging
 from typing import Any
 
 import aegis_ai.toolsets.tools.osidb as osidb_tool
-from aegis_ai.data_models import CVEID
+from aegis_ai.data_models import FlawID
 from aegis_ai.features import DeterministicResult, Feature
 from aegis_ai.features.cve.data_models import (
     AdvisoryVersionContext,
@@ -69,7 +69,7 @@ class SuggestManifestComponentAndState(Feature):
         super().__init__(agent)
         self._downstream_candidates = None
 
-    async def exec(self, cve_id: CVEID, static_context: Any = None):
+    async def exec(self, cve_id: FlawID, static_context: Any = None):
         """Prefetch catalog candidates, run the agent when needed, and post-filter mapped names."""
         pre_invoked_tools: list[str] = ["osidb_tool"]
         flaw = await _downstream_flaw(cve_id, static_context)
@@ -494,7 +494,7 @@ def _without_affects(flaw: dict[str, Any]) -> dict[str, Any]:
     return cleaned
 
 
-async def _downstream_flaw(cve_id: CVEID, static_context: Any) -> dict[str, Any]:
+async def _downstream_flaw(cve_id: FlawID, static_context: Any) -> dict[str, Any]:
     """Return flaw body for downstream mapping.
 
     When static context already has the fields needed for candidate collection

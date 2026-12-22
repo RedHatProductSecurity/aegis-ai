@@ -1,7 +1,7 @@
 import logging
 from typing import Any
 
-from aegis_ai.data_models import CVEID
+from aegis_ai.data_models import FlawID
 from aegis_ai.features import Feature
 from aegis_ai.features.cve.data_models import SuggestDescriptionModel
 from aegis_ai.features.cve.lib.input_builder import _build_cve_input
@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 class SuggestDescriptionText(Feature):
     """Based on current CVE information and context suggest a description and title."""
 
-    async def exec(self, cve_id: CVEID, static_context: Any = None):
+    async def exec(self, cve_id: FlawID, static_context: Any = None):
         exclude = ["title", "cve_description"]
         deps = feature_deps(
             cve_id=str(cve_id),

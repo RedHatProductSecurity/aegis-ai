@@ -2,7 +2,7 @@ import logging
 from typing import Any
 
 import aegis_ai.toolsets.tools.osidb as osidb_tool
-from aegis_ai.data_models import CVEID
+from aegis_ai.data_models import FlawID
 from aegis_ai.features import DeterministicFeature, DeterministicResult
 from aegis_ai.features.cve.data_models import (
     AffectedComponentEntry,
@@ -15,8 +15,8 @@ logger = logging.getLogger(__name__)
 class QueryAffectedComponents(DeterministicFeature):
     """Deterministic query: return affected components from OSIDB affects data."""
 
-    async def exec(self, cve_id: CVEID, static_context: Any = None):
-        """Query already-known affected components for a CVE."""
+    async def exec(self, cve_id: FlawID, static_context: Any = None):
+        """Query already-known affected components for a flaw."""
         cve = await osidb_tool.cve_retrieve(cve_id)
 
         entries = [
