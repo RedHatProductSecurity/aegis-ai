@@ -298,6 +298,9 @@ class AppSettings(BaseSettings):
     osidb_server_url: str = os.getenv(
         "AEGIS_OSIDB_SERVER_URL", "https://localhost:8000"
     )
+    osidb_retrieve_embargoed: bool = get_env_flag(
+        "AEGIS_OSIDB_RETRIEVE_EMBARGOED", False
+    )
 
     # shared kwargs for model settings usage across the codebase
     model_kwargs: dict[str, Any] = Field(default_factory=dict)

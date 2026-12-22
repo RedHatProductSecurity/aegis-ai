@@ -9,7 +9,7 @@ from pydantic_ai import (
 )
 from pydantic_ai.toolsets import FunctionToolset
 
-from aegis_ai import get_env_flag
+from aegis_ai import get_settings
 from aegis_ai.data_models import FlawID, flaw_id_validator
 from aegis_ai.features.cve.lib.kernel import is_kernel_component
 from aegis_ai.features.data_models import feature_deps
@@ -21,9 +21,6 @@ from aegis_ai.toolsets.tools.osidb.osidb_client import (
 )
 
 logger = logging.getLogger(__name__)
-
-OSIDB_RETRIEVE_EMBARGOED = get_env_flag("AEGIS_OSIDB_RETRIEVE_EMBARGOED", False)
-
 
 client = OSIDBClient()
 
@@ -234,11 +231,13 @@ async def cve_retrieve(cve_id: FlawID) -> CVE:
 
     try:
         # Retrieval of embargoed flaws is disabled by default, to enable set env var `AEGIS_OSIDB_RETRIEVE_EMBARGOED`
-        flaw = await client.get_flaw_data(validated_cve_id, OSIDB_RETRIEVE_EMBARGOED)
+        flaw = await client.get_flaw_data(
+            validated_cve_id, get_settings().osidb_retrieve_embargoed
+        )
 
         # This logic is about default constraining LLM access to embargo information ... for additional programmatic safety, user acl always
         # dictates if a user has access or not.
-        if not OSIDB_RETRIEVE_EMBARGOED and flaw.embargoed:
+        if not get_settings().osidb_retrieve_embargoed and flaw.embargoed:
             logger.info(
                 f"[osidb_tool] retrieved {validated_cve_id} from osidb but it is under embargo and AEGIS_OSIDB_RETRIEVE_EMBARGOED is set 'false'."
             )
@@ -399,7 +398,7 @@ async def component_count_tool(
     logger.debug(component_name)
     try:
         return await client.count_component_flaws(
-            component_name, include_embargoed=OSIDB_RETRIEVE_EMBARGOED
+            component_name, include_embargoed=get_settings().osidb_retrieve_embargoed
         )
     except OSIDBUnauthorizedError:
         logger.warning(
@@ -433,7 +432,9 @@ async def component_flaw_tool(
     try:
         flaws = []
         async for flaw in client.list_component_flaws(
-            component_name, limit=limit, include_embargoed=OSIDB_RETRIEVE_EMBARGOED
+            component_name,
+            limit=limit,
+            include_embargoed=get_settings().osidb_retrieve_embargoed,
         ):
             flaws.append(flaw.to_dict())
         return flaws
