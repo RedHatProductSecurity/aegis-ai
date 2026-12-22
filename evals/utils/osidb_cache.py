@@ -5,7 +5,8 @@ import os
 from pathlib import Path
 from typing import Any
 
-from aegis_ai.toolsets.tools.osidb import CVE, CVEID, cve_retrieve
+from aegis_ai.data_models import FlawID
+from aegis_ai.toolsets.tools.osidb import CVE, cve_retrieve
 
 logger = logging.getLogger(__name__)
 
@@ -50,7 +51,7 @@ def read_cache_json(cve_id: str) -> dict[str, Any] | None:
         return None
 
 
-async def _do_fetch(cve_id: CVEID) -> CVE:
+async def _do_fetch(cve_id: FlawID) -> CVE:
     """Fetch a single CVE from OSIDB and write the result to cache."""
     cve_data = await cve_retrieve(cve_id)
 
@@ -62,7 +63,7 @@ async def _do_fetch(cve_id: CVEID) -> CVE:
     return cve_data
 
 
-async def osidb_cache_retrieve(cve_id: CVEID) -> CVE:
+async def osidb_cache_retrieve(cve_id: FlawID) -> CVE:
     """Return cached CVE data if available.  If not, retrieve CVE data
     from OSIDB and store them to cache for subsequent runs."""
     cache_file = Path(OSIDB_CACHE_DIR, f"{cve_id}.json")

@@ -10,7 +10,7 @@ from pydantic_ai import (
 from pydantic_ai.toolsets import FunctionToolset
 
 from aegis_ai import get_env_flag
-from aegis_ai.data_models import CVEID, cveid_validator
+from aegis_ai.data_models import FlawID, flaw_id_validator
 from aegis_ai.features.cve.lib.kernel import is_kernel_component
 from aegis_ai.features.data_models import feature_deps
 from aegis_ai.toolsets.tools import BaseToolInput, BaseToolOutput
@@ -29,18 +29,18 @@ client = OSIDBClient()
 
 
 class OSIDBToolInput(BaseToolInput):
-    cve_id: CVEID = Field(
+    cve_id: FlawID = Field(
         ...,
-        description="The unique Common Vulnerabilities and Exposures (CVE) identifier for the security flaw.",
+        description="Flaw identifier: a CVE ID (e.g. CVE-2025-12345) or an OSIDB flaw UUID.",
     )
 
 
 class CVE(BaseToolOutput):
     """data model used to retrieve security flaw data from OSIDB"""
 
-    cve_id: CVEID = Field(
+    cve_id: FlawID = Field(
         ...,
-        description="The unique Common Vulnerabilities and Exposures (CVE) identifier for the security flaw",
+        description="Flaw identifier: a CVE ID (e.g. CVE-2025-12345) or an OSIDB flaw UUID.",
     )
     cwe_id: str | None = Field(
         default="",
@@ -148,7 +148,7 @@ def _apply_static_overrides(cve: CVE, ctx: dict[str, Any]) -> CVE:
     return cve
 
 
-def _cve_from_static_context(cve_id: CVEID, ctx: dict[str, Any]) -> CVE:
+def _cve_from_static_context(cve_id: FlawID, ctx: dict[str, Any]) -> CVE:
     """Build a CVE from static_context (OSIM-style dict). Maps cve_description -> description."""
     desc = ctx.get("cve_description") or ctx.get("description") or ""
     return CVE(
@@ -228,9 +228,9 @@ def cve_exclude_fields(
     return CVE(**filtered_dump)
 
 
-async def cve_retrieve(cve_id: CVEID) -> CVE:
+async def cve_retrieve(cve_id: FlawID) -> CVE:
     logger.info(f"[osidb_tool] retrieving {cve_id} from osidb")
-    validated_cve_id = cveid_validator.validate_python(cve_id)
+    validated_cve_id = flaw_id_validator.validate_python(cve_id)
 
     try:
         # Retrieval of embargoed flaws is disabled by default, to enable set env var `AEGIS_OSIDB_RETRIEVE_EMBARGOED`
@@ -284,7 +284,7 @@ async def cve_retrieve(cve_id: CVEID) -> CVE:
         ]
 
         return CVE(
-            cve_id=flaw.cve_id,
+            cve_id=flaw.cve_id or cve_id,
             title=flaw.title,
             cwe_id=flaw.cwe_id,
             impact=flaw.impact,
