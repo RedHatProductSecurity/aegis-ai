@@ -29,7 +29,7 @@ from aegis_ai.agents import (
     public_feature_agent,
     rh_feature_agent,
 )
-from aegis_ai.data_models import CVEID, cveid_validator
+from aegis_ai.data_models import FlawID, flaw_id_validator
 from aegis_ai.features import cve
 from aegis_ai.features.data_models import AegisAnswer
 from aegis_ai.request_context import OSIDB_ACCESS_TOKEN_KEY, get_request_scope
@@ -447,7 +447,7 @@ async def _exec_feature_response(
     f"/api/{AEGIS_REST_API_VERSION}/analysis/cve",
     response_class=JSONResponse,
 )
-async def cve_analysis(feature: CVEFeatureName, cve_id: CVEID, detail: bool = False):
+async def cve_analysis(feature: CVEFeatureName, cve_id: FlawID, detail: bool = False):
     feature_name = feature.value
     if feature_name not in cve_feature_registry:
         raise HTTPException(404, detail=f"CVE feature '{feature_name}' not found.")
@@ -455,7 +455,7 @@ async def cve_analysis(feature: CVEFeatureName, cve_id: CVEID, detail: bool = Fa
     FeatureClass = cve_feature_registry[feature_name]
 
     try:
-        validated_input = cveid_validator.validate_python(cve_id)
+        validated_input = flaw_id_validator.validate_python(cve_id)
     except Exception as e:
         msg = f"Invalid input for CVE feature '{feature_name}'"
         log_exception_safely(e, msg)

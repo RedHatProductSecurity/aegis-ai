@@ -145,7 +145,7 @@ def test_missing_cve_id_field():
 
 def test_empty_cve_id():
     """
-    Empty 'cve_id' is rejected by Pydantic's CVEID regex and returns 422
+    Empty 'cve_id' is rejected by Pydantic's FlawID validation and returns 422
     (FastAPI's standard for request-validation errors), consistent with the
     multi-analysis endpoint.
     """

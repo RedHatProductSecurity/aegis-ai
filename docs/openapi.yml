@@ -247,10 +247,13 @@ components:
             OSIDB tools). Defaults to the server-configured agent (AEGIS_WEB_FEATURE_AGENT).'
           title: Agent
         cve_id:
-          description: CVE identifier (e.g. CVE-2025-12345)
-          pattern: ^CVE-[0-9]{4}-[0-9]{4,16}$
+          anyOf:
+          - pattern: ^CVE-[0-9]{4}-[0-9]{4,16}$
+            type: string
+          - pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+            type: string
+          description: Flaw identifier (CVE ID or UUID)
           title: Cve Id
-          type: string
         features:
           anyOf:
           - items:
@@ -297,10 +300,13 @@ components:
             OSIDB tools). Defaults to the server-configured agent (AEGIS_WEB_FEATURE_AGENT).'
           title: Agent
         cve_id:
-          description: CVE identifier (e.g. CVE-2025-12345)
-          pattern: ^CVE-[0-9]{4}-[0-9]{4,16}$
+          anyOf:
+          - pattern: ^CVE-[0-9]{4}-[0-9]{4,16}$
+            type: string
+          - pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+            type: string
+          description: Flaw identifier (CVE ID or UUID)
           title: Cve Id
-          type: string
         steering_notes:
           anyOf:
           - maxLength: 5000
@@ -391,9 +397,12 @@ components:
           default: ''
           title: Actual
         cve_id:
-          pattern: ^CVE-[0-9]{4}-[0-9]{4,16}$
+          anyOf:
+          - pattern: ^CVE-[0-9]{4}-[0-9]{4,16}$
+            type: string
+          - pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+            type: string
           title: Cve Id
-          type: string
         email:
           maxLength: 100
           minLength: 1
@@ -519,9 +528,12 @@ components:
         and should not be sent by clients.'
       properties:
         cve_id:
-          pattern: ^CVE-[0-9]{4}-[0-9]{4,16}$
+          anyOf:
+          - pattern: ^CVE-[0-9]{4}-[0-9]{4,16}$
+            type: string
+          - pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+            type: string
           title: Cve Id
-          type: string
         email:
           maxLength: 100
           minLength: 1
@@ -632,9 +644,12 @@ paths:
         name: cve_id
         required: true
         schema:
-          pattern: ^CVE-[0-9]{4}-[0-9]{4,16}$
+          anyOf:
+          - pattern: ^CVE-[0-9]{4}-[0-9]{4,16}$
+            type: string
+          - pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+            type: string
           title: Cve Id
-          type: string
       - in: query
         name: detail
         required: false
