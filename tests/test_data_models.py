@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from aegis_ai.data_models import cveid_validator, cweid_validator
+from aegis_ai.data_models import cveid_validator, cweid_validator, flaw_id_validator
 from aegis_ai.features.cve.data_models import (
     AffectedPackageEntry,
     BinaryAffectednessEntry,
@@ -25,6 +25,35 @@ def test_cveid_validator():
         cve_id = "BAD-CVE-4"
         assert cveid_validator.validate_python(cve_id)
     assert "String should match pattern '^CVE-[0-9]{4}-[0-9]{4,16}$'" in str(excinfo)
+
+
+class TestFlawIDValidator:
+    """FlawID accepts both CVE IDs and lowercase UUID strings."""
+
+    def test_accepts_cve_id(self):
+        assert flaw_id_validator.validate_python("CVE-2025-12345") == "CVE-2025-12345"
+
+    def test_accepts_uuid(self):
+        uuid_str = "00000000-0000-0000-0000-000000000099"
+        assert flaw_id_validator.validate_python(uuid_str) == uuid_str
+
+    def test_cve_round_trip_json(self):
+        cve = "CVE-2024-2004"
+        serialized = flaw_id_validator.dump_json(cve)
+        assert flaw_id_validator.validate_json(serialized) == cve
+
+    def test_uuid_round_trip_json(self):
+        uuid_str = "abcdef01-2345-6789-abcd-ef0123456789"
+        serialized = flaw_id_validator.dump_json(uuid_str)
+        assert flaw_id_validator.validate_json(serialized) == uuid_str
+
+    def test_rejects_invalid_string(self):
+        with pytest.raises(ValidationError):
+            flaw_id_validator.validate_python("not-a-flaw-id")
+
+    def test_rejects_uppercase_uuid(self):
+        with pytest.raises(ValidationError):
+            flaw_id_validator.validate_python("00000000-0000-0000-0000-00000000009F")
 
 
 DISCLAIMER = (
