@@ -1,0 +1,11 @@
+{
+    "url": "{anitya}/api/project/153654",
+    "body": {
+        "packages": [
+            {
+                "distro": "Mageia",
+                "package_name": "ruby-thrift"
+            }
+        ]
+    }
+}
