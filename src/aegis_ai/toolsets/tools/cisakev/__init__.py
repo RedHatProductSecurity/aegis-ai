@@ -13,6 +13,7 @@ from pydantic_ai import RunContext, Tool
 from requests import RequestException
 
 from aegis_ai import get_settings
+from aegis_ai.data_models import FlawID, is_cve_id
 from aegis_ai.toolsets.tools import (
     BaseToolInput,
     BaseToolOutput,
@@ -23,23 +24,22 @@ logger = logging.getLogger(__name__)
 
 cache_dir = pathlib.Path(f"{get_settings().config_dir}/cisakev")
 
-type CVEID = str
 JsonBlob = dict[str, Any]
 
 
 class CISAToolInput(BaseToolInput):
-    cve_id: CVEID = Field(
+    cve_id: FlawID = Field(
         ...,
-        description="The unique Common Vulnerabilities and Exposures (CVE) identifier for the security flaw.",
+        description="Flaw identifier: a CVE ID (e.g. CVE-2025-12345) or an OSIDB flaw UUID.",
     )
 
 
 class CISAToolResponse(BaseToolOutput):
     """"""  # noqa: D419
 
-    cve_id: CVEID = Field(
+    cve_id: FlawID = Field(
         ...,
-        description="The unique Common Vulnerabilities and Exposures (CVE) identifier for the security flaw.",
+        description="Flaw identifier: a CVE ID (e.g. CVE-2025-12345) or an OSIDB flaw UUID.",
     )
 
     response: JsonBlob = Field(..., description="CISA response")
@@ -165,10 +165,19 @@ class CISAClient:
 cisa_client_instance = CISAClient()
 
 
-async def cisa_kev_lookup(cve_id: CVEID) -> CISAToolResponse:
+async def cisa_kev_lookup(cve_id: FlawID) -> CISAToolResponse:
     """
     Async wrapper to run the synchronous client's search method in a thread pool.
     """
+    if not is_cve_id(cve_id):
+        logger.info(f"cisa_kev_lookup: skipping non-CVE flaw ID {cve_id}")
+        return CISAToolResponse(
+            cve_id=cve_id,
+            response={},
+            status="not_found",
+            error_message="CISA KEV catalog is indexed by CVE ID, not flaw UUID.",
+        )
+
     try:
         vulnerability_data = await asyncio.to_thread(
             cisa_client_instance.get_vuln_by_cve, cve_id
