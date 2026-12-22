@@ -300,6 +300,9 @@
               {
                 "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
                 "type": "string"
+              },
+              {
+                "type": "null"
               }
             ],
             "description": "Flaw identifier (CVE ID or UUID)",
@@ -334,9 +337,6 @@
             "title": "Steering Notes"
           }
         },
-        "required": [
-          "cve_id"
-        ],
         "title": "CVEMultiAnalysisRequest",
         "type": "object"
       },
@@ -384,6 +384,9 @@
               {
                 "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
                 "type": "string"
+              },
+              {
+                "type": "null"
               }
             ],
             "description": "Flaw identifier (CVE ID or UUID)",
@@ -403,9 +406,6 @@
             "title": "Steering Notes"
           }
         },
-        "required": [
-          "cve_id"
-        ],
         "title": "CVESingleAnalysisRequest",
         "type": "object"
       },
@@ -856,7 +856,7 @@
           {
             "in": "query",
             "name": "cve_id",
-            "required": true,
+            "required": false,
             "schema": {
               "anyOf": [
                 {
@@ -866,6 +866,9 @@
                 {
                   "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
                   "type": "string"
+                },
+                {
+                  "type": "null"
                 }
               ],
               "title": "Cve Id"

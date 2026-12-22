@@ -357,7 +357,7 @@ CVEFeatureName = Enum(
 
 
 async def _maybe_infer_components(
-    cve_id: str,
+    cve_id: str | None,
     validated_input: dict,
     skip_inference: bool = False,
     agent=None,
@@ -372,7 +372,12 @@ async def _maybe_infer_components(
         or validated_input.get("cve_description")
         or validated_input.get("description")
     ) or ""
-    if not existing_components and validated_input.get("title") and description_text:
+    if (
+        cve_id is not None
+        and not existing_components
+        and validated_input.get("title")
+        and description_text
+    ):
         try:
             sac_instance = cve.SuggestAffectedComponents(agent=agent or llm_agent)
             sac_result = await sac_instance.exec(cve_id, static_context=validated_input)
@@ -447,22 +452,25 @@ async def _exec_feature_response(
     f"/api/{AEGIS_REST_API_VERSION}/analysis/cve",
     response_class=JSONResponse,
 )
-async def cve_analysis(feature: CVEFeatureName, cve_id: FlawID, detail: bool = False):
+async def cve_analysis(
+    feature: CVEFeatureName, cve_id: FlawID | None = None, detail: bool = False
+):
     feature_name = feature.value
     if feature_name not in cve_feature_registry:
         raise HTTPException(404, detail=f"CVE feature '{feature_name}' not found.")
 
     FeatureClass = cve_feature_registry[feature_name]
 
-    try:
-        validated_input = flaw_id_validator.validate_python(cve_id)
-    except Exception as e:
-        msg = f"Invalid input for CVE feature '{feature_name}'"
-        log_exception_safely(e, msg)
-        raise HTTPException(status_code=422, detail=msg)
+    if cve_id is not None:
+        try:
+            cve_id = flaw_id_validator.validate_python(cve_id)
+        except Exception as e:
+            msg = f"Invalid input for CVE feature '{feature_name}'"
+            log_exception_safely(e, msg)
+            raise HTTPException(status_code=422, detail=msg)
 
     return await _exec_feature_response(
-        lambda: FeatureClass(agent=llm_agent).exec(validated_input),
+        lambda: FeatureClass(agent=llm_agent).exec(cve_id),
         label=f"CVE feature '{feature_name}'",
         detail=detail,
     )
@@ -504,7 +512,7 @@ async def cve_multi_analysis(
     sac_requested = sac_name in requested_features
     existing_components = validated_input.get("components") or []
 
-    if sac_requested and not existing_components:
+    if sac_requested and not existing_components and cve_id is not None:
         # Run SAC first so its inferred components are available to sibling features
         try:
             sac_instance = cve.SuggestAffectedComponents(agent=selected_agent)

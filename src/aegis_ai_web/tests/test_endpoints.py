@@ -129,16 +129,15 @@ def test_invalid_json_request_body(invalid_json_content, description):
 
 def test_missing_cve_id_field():
     """
-    Test that missing 'cve_id' field in request body returns 422 with proper error detail
-    instead of leaking a full traceback.
+    `cve_id` is optional in request body — omitting it is a valid request.
+    The feature may still fail at runtime, but validation accepts the payload.
     """
     response = client.post(
         "/api/v1/analysis/cve/suggest-impact",
-        json={},  # Empty JSON body - missing 'cve_id' field
+        json={},  # Empty JSON body - cve_id is optional
         headers={"Content-Type": "application/json"},
     )
-    assert response.status_code == 422
-    assert "detail" in response.json()
+    assert response.status_code != 422
     assert "Traceback" not in response.text
     assert "stack" not in response.text
 
@@ -708,11 +707,12 @@ class TestCveMultiAnalysis:
         assert "nonexistent-feature" in response.json()["detail"]
 
     def test_missing_cve_id(self):
+        """``cve_id`` is optional — omitting it is a valid request."""
         response = client.post(
             "/api/v1/analysis/cve",
             json={"features": ["suggest-impact"]},
         )
-        assert response.status_code == 422
+        assert response.status_code != 422
 
     def test_component_inference_called_once(self):
         mock_result = _make_mock_result(_make_sac_output())

@@ -252,6 +252,7 @@ components:
             type: string
           - pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
             type: string
+          - type: 'null'
           description: Flaw identifier (CVE ID or UUID)
           title: Cve Id
         features:
@@ -270,8 +271,6 @@ components:
           - type: 'null'
           description: Internal analyst notes providing additional flaw context
           title: Steering Notes
-      required:
-      - cve_id
       title: CVEMultiAnalysisRequest
       type: object
     CVEMultiAnalysisResponse:
@@ -305,6 +304,7 @@ components:
             type: string
           - pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
             type: string
+          - type: 'null'
           description: Flaw identifier (CVE ID or UUID)
           title: Cve Id
         steering_notes:
@@ -314,8 +314,6 @@ components:
           - type: 'null'
           description: Internal analyst notes providing additional flaw context
           title: Steering Notes
-      required:
-      - cve_id
       title: CVESingleAnalysisRequest
       type: object
     ErrorResponse:
@@ -642,13 +640,14 @@ paths:
           $ref: '#/components/schemas/CVEFeatureName'
       - in: query
         name: cve_id
-        required: true
+        required: false
         schema:
           anyOf:
           - pattern: ^CVE-[0-9]{4}-[0-9]{4,16}$
             type: string
           - pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
             type: string
+          - type: 'null'
           title: Cve Id
       - in: query
         name: detail

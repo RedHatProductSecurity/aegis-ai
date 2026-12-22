@@ -22,7 +22,7 @@ class FeatureError(BaseModel):
 class CVEAnalysisRequestBase(BaseModel):
     model_config = {"extra": "allow"}
 
-    cve_id: FlawID = Field(..., description="Flaw identifier (CVE ID or UUID)")
+    cve_id: FlawID | None = Field(None, description="Flaw identifier (CVE ID or UUID)")
     steering_notes: str | None = Field(
         default=None,
         max_length=STEERING_NOTES_MAX_LENGTH,
