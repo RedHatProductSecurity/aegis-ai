@@ -13,7 +13,7 @@ from osidb_bindings.session import Session
 from pydantic_ai import Agent
 
 from aegis_ai import get_settings
-from aegis_ai.data_models import FlawID
+from aegis_ai.data_models import FlawID, flaw_id_validator
 from aegis_ai.osidb_bot.state import BotPosition, BotStateFileHandler, StateProxy
 from aegis_ai.osidb_bot.suggest import DEFAULT_SUGGESTION_LIST
 from aegis_ai.osidb_bot.util import FlawData, log_memory, logger
@@ -80,10 +80,16 @@ def _kwargs_for_log(kwargs: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def _flaw_id_of(flaw: Any) -> FlawID:
+    """Return a FlawID object using cve_id if available, uuid otherwise."""
+    str_id = str(flaw.cve_id or flaw.uuid)
+    return flaw_id_validator.validate_python(str_id)
+
+
 def _position_by_flaw(flaw: Any) -> BotPosition:
     """Return a BotPosition object using flaw ID and updated_dt from flaw."""
     return BotPosition(
-        last_cve=flaw.cve_id,
+        last_cve=_flaw_id_of(flaw),
         updated_dt=flaw.updated_dt,
     )
 
@@ -106,8 +112,7 @@ class FlawFinder:
     ) -> Sequence[BotPosition]:
         # infer search predicates from ELIGIBLE_FLAWS
         kwargs: dict[str, Any] = {
-            "include_fields": ["cve_id", "updated_dt"],
-            "cve_id__isempty": False,  # only flaws with a CVE ID
+            "include_fields": ["cve_id", "updated_dt", "uuid"],
             "order": ["updated_dt"],
             **{
                 f"workflow_{predicate}_in": list(
@@ -154,7 +159,8 @@ class FlawFinder:
         return [
             _position_by_flaw(flaw)
             for flaw in flaw_iterator
-            if flaw.cve_id != state.last_cve or flaw.updated_dt != state.updated_dt
+            if _flaw_id_of(flaw) != state.last_cve
+            or flaw.updated_dt != state.updated_dt
         ]
 
     @staticmethod
@@ -214,7 +220,7 @@ class FlawUpdater:
                 include_fields=",".join(FLAW_FIELDS),
             )
             self.flaw_data = flaw.to_dict()
-            assert self.flaw_data["cve_id"] == self.cve
+            assert _flaw_id_of(flaw) == self.cve
 
         except requests.exceptions.RequestException:
             raise RuntimeError("unable to read flaw data from OSIDB")
