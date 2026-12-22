@@ -132,6 +132,9 @@ class FlawFinder:
                 key = f"{field}_isempty"
                 kwargs[key] = True
 
+        if not get_settings().osidb_retrieve_embargoed:
+            kwargs["embargoed"] = False
+
         # --max-age limits how far back we look by flaw creation time
         if age_cutoff is not None:
             kwargs["created_dt_gte"] = age_cutoff
