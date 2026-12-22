@@ -98,7 +98,11 @@ def _minimal_flaw_data() -> dict:
 
 def _mock_session(flaw_data: dict) -> MagicMock:
     session = MagicMock()
-    session.flaws.retrieve.return_value = MagicMock(to_dict=lambda: flaw_data)
+    session.flaws.retrieve.return_value = MagicMock(
+        to_dict=lambda: flaw_data,
+        cve_id=flaw_data.get("cve_id"),
+        uuid=flaw_data.get("uuid"),
+    )
     session.status.return_value = MagicMock(
         dt=datetime(2025, 6, 1, 12, 0, 0, tzinfo=UTC)
     )

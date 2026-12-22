@@ -3,21 +3,21 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from aegis_ai.data_models import CVEID
+from aegis_ai.data_models import FlawID
 from aegis_ai.osidb_bot.util import logger
 from aegis_ai.state_file import StateFileHandler
 
 
 class BotPosition(BaseModel):
-    """Position in the CVE stream — hashable, used as dict key in Bot.pending."""
+    """Position in the flaw stream — hashable, used as dict key in Bot.pending."""
 
     # make the position hashable so that it can be used as key for a dict
     model_config = ConfigDict(frozen=True)
 
-    # the last processed CVE
-    last_cve: CVEID | None = None
+    # the last processed flaw
+    last_cve: FlawID | None = None
 
-    # update timestamp of the last processed CVE
+    # update timestamp of the last processed flaw
     updated_dt: datetime | None = None
 
 
