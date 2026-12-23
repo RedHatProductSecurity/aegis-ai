@@ -1,0 +1,15 @@
+{
+    "url": "{anitya}/api/project/21614",
+    "body": {
+        "packages": [
+            {
+                "distro": "Buildroot",
+                "package_name": "python-thrift"
+            },
+            {
+                "distro": "Gentoo",
+                "package_name": "dev-python/thrift"
+            }
+        ]
+    }
+}

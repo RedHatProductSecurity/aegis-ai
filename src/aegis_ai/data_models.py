@@ -58,6 +58,26 @@ CVEID = Annotated[
 # create dynamic CVEID validator
 cveid_validator = TypeAdapter(CVEID)
 
+# flaw UUID field (canonical lowercase form)
+FlawUUID = Annotated[
+    str,
+    StringConstraints(
+        pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        strict=True,
+        strip_whitespace=True,
+    ),
+]
+
+# flaw identifier: either a CVE ID or a UUID
+FlawID = CVEID | FlawUUID
+flaw_id_validator = TypeAdapter(FlawID)
+
+
+def is_cve_id(flaw_id: FlawID) -> bool:
+    """Return True when *flaw_id* is a CVE identifier (not a UUID)."""
+    return flaw_id.startswith("CVE-")
+
+
 # cwe id field
 CWEID = Annotated[
     str,

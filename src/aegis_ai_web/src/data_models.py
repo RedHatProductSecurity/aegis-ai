@@ -10,7 +10,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from aegis_ai.data_models import CVEID
+from aegis_ai.data_models import FlawID
 from aegis_ai.features.cve.data_models import STEERING_NOTES_MAX_LENGTH
 
 
@@ -22,7 +22,7 @@ class FeatureError(BaseModel):
 class CVEAnalysisRequestBase(BaseModel):
     model_config = {"extra": "allow"}
 
-    cve_id: CVEID = Field(..., description="CVE identifier (e.g. CVE-2025-12345)")
+    cve_id: FlawID | None = Field(None, description="Flaw identifier (CVE ID or UUID)")
     steering_notes: str | None = Field(
         default=None,
         max_length=STEERING_NOTES_MAX_LENGTH,
@@ -66,7 +66,7 @@ class Feedback(BaseModel):
     """
 
     feature: str = Field(..., min_length=1, max_length=100)
-    cve_id: CVEID = Field(...)
+    cve_id: FlawID = Field(...)
     email: str = Field(..., min_length=1, max_length=100)
     request_time: str | None = Field("", max_length=50)
     actual: str | None = Field("", max_length=5000)  # Increased for longer values
@@ -156,7 +156,7 @@ class ProgrammaticFeedback(BaseModel):
     model_config = {"extra": "forbid"}
 
     feature: str = Field(..., min_length=1, max_length=100)
-    cve_id: CVEID = Field(...)
+    cve_id: FlawID = Field(...)
     email: str = Field(..., min_length=1, max_length=100)
     suggested_value: str | None = Field("", max_length=5000)
     submitted_value: str | None = Field("", max_length=5000)

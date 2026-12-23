@@ -292,10 +292,21 @@
             "title": "Agent"
           },
           "cve_id": {
-            "description": "CVE identifier (e.g. CVE-2025-12345)",
-            "pattern": "^CVE-[0-9]{4}-[0-9]{4,16}$",
-            "title": "Cve Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "pattern": "^CVE-[0-9]{4}-[0-9]{4,16}$",
+                "type": "string"
+              },
+              {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Flaw identifier (CVE ID or UUID)",
+            "title": "Cve Id"
           },
           "features": {
             "anyOf": [
@@ -326,9 +337,6 @@
             "title": "Steering Notes"
           }
         },
-        "required": [
-          "cve_id"
-        ],
         "title": "CVEMultiAnalysisRequest",
         "type": "object"
       },
@@ -368,10 +376,21 @@
             "title": "Agent"
           },
           "cve_id": {
-            "description": "CVE identifier (e.g. CVE-2025-12345)",
-            "pattern": "^CVE-[0-9]{4}-[0-9]{4,16}$",
-            "title": "Cve Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "pattern": "^CVE-[0-9]{4}-[0-9]{4,16}$",
+                "type": "string"
+              },
+              {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Flaw identifier (CVE ID or UUID)",
+            "title": "Cve Id"
           },
           "steering_notes": {
             "anyOf": [
@@ -387,9 +406,6 @@
             "title": "Steering Notes"
           }
         },
-        "required": [
-          "cve_id"
-        ],
         "title": "CVESingleAnalysisRequest",
         "type": "object"
       },
@@ -489,9 +505,17 @@
             "title": "Actual"
           },
           "cve_id": {
-            "pattern": "^CVE-[0-9]{4}-[0-9]{4,16}$",
-            "title": "Cve Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "pattern": "^CVE-[0-9]{4}-[0-9]{4,16}$",
+                "type": "string"
+              },
+              {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "type": "string"
+              }
+            ],
+            "title": "Cve Id"
           },
           "email": {
             "maxLength": 100,
@@ -655,9 +679,17 @@
         "description": "Data structure for programmatic feedback collected when user saves a flaw.\n\nCaptures the AI suggested value and the actual submitted value for comparison.\nThe acceptance_score and llmjudge_explanation are calculated server-side\nand should not be sent by clients.",
         "properties": {
           "cve_id": {
-            "pattern": "^CVE-[0-9]{4}-[0-9]{4,16}$",
-            "title": "Cve Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "pattern": "^CVE-[0-9]{4}-[0-9]{4,16}$",
+                "type": "string"
+              },
+              {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "type": "string"
+              }
+            ],
+            "title": "Cve Id"
           },
           "email": {
             "maxLength": 100,
@@ -824,11 +856,22 @@
           {
             "in": "query",
             "name": "cve_id",
-            "required": true,
+            "required": false,
             "schema": {
-              "pattern": "^CVE-[0-9]{4}-[0-9]{4,16}$",
-              "title": "Cve Id",
-              "type": "string"
+              "anyOf": [
+                {
+                  "pattern": "^CVE-[0-9]{4}-[0-9]{4,16}$",
+                  "type": "string"
+                },
+                {
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cve Id"
             }
           },
           {

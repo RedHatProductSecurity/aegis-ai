@@ -1,11 +1,11 @@
 from typing import Any
 
-from aegis_ai.data_models import CVEID
+from aegis_ai.data_models import FlawID
 from aegis_ai.features.cve.data_models import CVEFeatureInput
 
 
 def _build_cve_input(
-    cve_id: CVEID,
+    cve_id: FlawID,
     static_context: Any = None,
     exclude_fields: list[str] | None = None,
 ) -> CVEFeatureInput:

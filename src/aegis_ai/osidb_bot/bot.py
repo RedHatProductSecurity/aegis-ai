@@ -13,7 +13,7 @@ from osidb_bindings.session import Session
 from pydantic_ai import Agent
 
 from aegis_ai import get_settings
-from aegis_ai.data_models import CVEID
+from aegis_ai.data_models import FlawID, flaw_id_validator
 from aegis_ai.osidb_bot.state import BotPosition, BotStateFileHandler, StateProxy
 from aegis_ai.osidb_bot.suggest import DEFAULT_SUGGESTION_LIST
 from aegis_ai.osidb_bot.util import FlawData, log_memory, logger
@@ -80,16 +80,22 @@ def _kwargs_for_log(kwargs: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def _flaw_id_of(flaw: Any) -> FlawID:
+    """Return a FlawID object using cve_id if available, uuid otherwise."""
+    str_id = str(flaw.cve_id or flaw.uuid)
+    return flaw_id_validator.validate_python(str_id)
+
+
 def _position_by_flaw(flaw: Any) -> BotPosition:
-    """Return a BotPosition object using CVE and updated_dt from flaw"""
+    """Return a BotPosition object using flaw ID and updated_dt from flaw."""
     return BotPosition(
-        last_cve=flaw.cve_id,
+        last_cve=_flaw_id_of(flaw),
         updated_dt=flaw.updated_dt,
     )
 
 
-def _cves_to_positions(cve_ids: Sequence[CVEID]) -> Sequence[BotPosition]:
-    """Return a list of BotPosition objects using CVE and updated_dt from flaw"""
+def _cves_to_positions(cve_ids: Sequence[FlawID]) -> Sequence[BotPosition]:
+    """Return a list of BotPosition objects from flaw IDs."""
     return [BotPosition(last_cve=cve, updated_dt=None) for cve in cve_ids]
 
 
@@ -106,8 +112,7 @@ class FlawFinder:
     ) -> Sequence[BotPosition]:
         # infer search predicates from ELIGIBLE_FLAWS
         kwargs: dict[str, Any] = {
-            "include_fields": ["cve_id", "updated_dt"],
-            "cve_id__isempty": False,  # only flaws with a CVE ID
+            "include_fields": ["cve_id", "updated_dt", "uuid"],
             "order": ["updated_dt"],
             **{
                 f"workflow_{predicate}_in": list(
@@ -132,6 +137,9 @@ class FlawFinder:
                 key = f"{field}_isempty"
                 kwargs[key] = True
 
+        if not get_settings().osidb_retrieve_embargoed:
+            kwargs["embargoed"] = False
+
         # --max-age limits how far back we look by flaw creation time
         if age_cutoff is not None:
             kwargs["created_dt_gte"] = age_cutoff
@@ -151,7 +159,8 @@ class FlawFinder:
         return [
             _position_by_flaw(flaw)
             for flaw in flaw_iterator
-            if flaw.cve_id != state.last_cve or flaw.updated_dt != state.updated_dt
+            if _flaw_id_of(flaw) != state.last_cve
+            or flaw.updated_dt != state.updated_dt
         ]
 
     @staticmethod
@@ -169,7 +178,7 @@ class FlawFinder:
 class FlawUpdater:
     osidb: Session
     agent: Agent
-    cve: CVEID
+    cve: FlawID
     force: bool
     read_only: bool
     retry_list: dict[str, int]
@@ -185,7 +194,7 @@ class FlawUpdater:
         self,
         osidb: Session,
         agent: Agent,
-        cve: CVEID,
+        cve: FlawID,
         *,
         force: bool = False,
         read_only: bool = False,
@@ -211,7 +220,7 @@ class FlawUpdater:
                 include_fields=",".join(FLAW_FIELDS),
             )
             self.flaw_data = flaw.to_dict()
-            assert self.flaw_data["cve_id"] == self.cve
+            assert _flaw_id_of(flaw) == self.cve
 
         except requests.exceptions.RequestException:
             raise RuntimeError("unable to read flaw data from OSIDB")
@@ -518,7 +527,7 @@ class Bot(StateProxy):
             age_cutoff=self.age_cutoff,
         )
 
-    def schedule_retry(self, cve: CVEID) -> bool:
+    def schedule_retry(self, cve: FlawID) -> bool:
         if self.retrying_failed:
             # already retrying -> create the manual-triage label on the last retry
             remains = self.retry_list.get(cve)
@@ -534,7 +543,7 @@ class Bot(StateProxy):
 
     async def process_cve(self, pos: BotPosition) -> bool:
         flaw_updater: FlawUpdater | None = None
-        cve: CVEID | None = pos.last_cve
+        cve: FlawID | None = pos.last_cve
         assert cve
 
         try:
@@ -618,7 +627,7 @@ class Bot(StateProxy):
             nonlocal processed
 
             async with max_jobs_sem:
-                cve: CVEID | None = pos.last_cve
+                cve: FlawID | None = pos.last_cve
                 assert cve
                 logger.info(f"[{i}/{total}] processing {cve}")
                 log_memory(f"cve_start({cve})")
@@ -638,7 +647,7 @@ class Bot(StateProxy):
         log_memory("batch_end")
         logger.info(f"processed {processed} out of {total} CVEs")
 
-    async def process(self, cve_ids: Sequence[CVEID] = ()) -> None:
+    async def process(self, cve_ids: Sequence[FlawID] = ()) -> None:
         if cve_ids:
             cves = _cves_to_positions(cve_ids)
         else:

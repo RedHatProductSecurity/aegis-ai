@@ -3,14 +3,14 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, PrivateAttr, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
-from aegis_ai.data_models import CVEID, CWEID, CVSS3Vector
+from aegis_ai.data_models import CWEID, CVSS3Vector, FlawID
 from aegis_ai.features.data_models import AegisFeatureModel
 
 STEERING_NOTES_MAX_LENGTH = 5000
 
 
 class CVEFeatureInput(BaseModel):
-    cve_id: CVEID = Field(..., description="CVE ID input")
+    cve_id: FlawID = Field(..., description="Flaw identifier (CVE ID or UUID)")
     title: str | None = Field(None, description="CVE title")
     description: str | None = Field(None, description="CVE description")
     cwe_id: str | None = Field(None, description="CVE CWE ID")
@@ -56,9 +56,9 @@ class AffectedComponentEntry(BaseModel):
 class QueryAffectedComponentsModel(BaseModel):
     """Deterministic query result: affected components from OSIDB affects."""
 
-    cve_id: CVEID = Field(
+    cve_id: FlawID = Field(
         ...,
-        description="The CVE identifier that was queried.",
+        description="Flaw identifier (CVE ID or UUID) that was queried.",
     )
 
     affected_components: list[AffectedComponentEntry] = Field(
@@ -137,9 +137,9 @@ class AffectedPackageEntry(BaseModel):
 class SuggestAffectedPackagesModel(AegisFeatureModel):
     """LLM-driven suggestion of source RPM package affectedness."""
 
-    cve_id: CVEID = Field(
+    cve_id: FlawID = Field(
         ...,
-        description="The CVE identifier for the analyzed flaw.",
+        description="Flaw identifier (CVE ID or UUID) for the analyzed flaw.",
     )
 
     affected_packages: list[AffectedPackageEntry] = Field(
@@ -164,9 +164,9 @@ class SuggestAffectedPackagesModel(AegisFeatureModel):
 class SuggestAffectedComponentsModel(AegisFeatureModel):
     """Model for suggested affected components inferred from CVE data."""
 
-    cve_id: CVEID = Field(
+    cve_id: FlawID = Field(
         ...,
-        description="The unique Common Vulnerabilities and Exposures (CVE) identifier for the security flaw.",
+        description="Flaw identifier (CVE ID or UUID) for the security flaw.",
     )
 
     components: list[str] = Field(
@@ -284,7 +284,7 @@ class ManifestUsageAnalysis(BaseModel):
 class SuggestManifestComponentAndStateModel(AegisFeatureModel):
     """Downstream names for the flaw's components, with source_component seeds."""
 
-    cve_id: CVEID = Field(..., description="CVE identifier for the flaw.")
+    cve_id: FlawID = Field(..., description="Flaw identifier (CVE ID or UUID).")
     manifest_components: list[ManifestComponentEntry] = Field(
         default_factory=list,
         description="Same-project downstream names confirmed in a catalog.",
@@ -380,7 +380,7 @@ class AdvisoryVersionContext(BaseModel):
 class DownstreamFeatureContext(BaseModel):
     """Prefetched catalog context for SuggestManifestComponentAndState."""
 
-    cve_id: CVEID = Field(..., description="CVE identifier for the flaw.")
+    cve_id: FlawID = Field(..., description="Flaw identifier (CVE ID or UUID).")
     flaw_components: list[str] = Field(
         default_factory=list,
         description="Upstream component seeds from the flaw.",
@@ -424,9 +424,9 @@ class SuggestImpactModel(AegisFeatureModel):
     pre-computed assessment.
     """
 
-    cve_id: CVEID = Field(
+    cve_id: FlawID = Field(
         ...,  # Make it required
-        description="The unique Common Vulnerabilities and Exposures (CVE) identifier for the security flaw.",
+        description="Flaw identifier (CVE ID or UUID) for the security flaw.",
     )
 
     title: str = Field(
@@ -490,9 +490,9 @@ class SuggestCWEModel(AegisFeatureModel):
     Model to suggest CWE-ID of CVE.
     """
 
-    cve_id: CVEID = Field(
+    cve_id: FlawID = Field(
         ...,  # Make it required
-        description="The unique Common Vulnerabilities and Exposures (CVE) identifier for the security flaw.",
+        description="Flaw identifier (CVE ID or UUID) for the security flaw.",
     )
 
     explanation: str = Field(
@@ -517,9 +517,9 @@ class SuggestDescriptionModel(AegisFeatureModel):
     Model to suggest CVE description.
     """
 
-    cve_id: CVEID = Field(
+    cve_id: FlawID = Field(
         ...,  # Make it required
-        description="The unique Common Vulnerabilities and Exposures (CVE) identifier for the security flaw.",
+        description="Flaw identifier (CVE ID or UUID) for the security flaw.",
     )
 
     components: list = Field(
@@ -548,9 +548,9 @@ class SuggestStatementModel(AegisFeatureModel):
     Model to suggest Red Hat CVE statement and mitigation.
     """
 
-    cve_id: CVEID = Field(
+    cve_id: FlawID = Field(
         ...,
-        description="The unique Common Vulnerabilities and Exposures (CVE) identifier for the security flaw.",
+        description="Flaw identifier (CVE ID or UUID) for the security flaw.",
     )
 
     title: str = Field(
@@ -619,9 +619,9 @@ class QualityReviewModel(AegisFeatureModel):
     output cannot resolve.
     """
 
-    cve_id: CVEID = Field(
+    cve_id: FlawID = Field(
         ...,
-        description="The CVE identifier for the reviewed flaw.",
+        description="Flaw identifier (CVE ID or UUID) for the reviewed flaw.",
     )
 
     overall_score: float = Field(

@@ -1,7 +1,7 @@
 import logging
 from typing import Any
 
-from aegis_ai.data_models import CVEID
+from aegis_ai.data_models import FlawID
 from aegis_ai.features import Feature
 from aegis_ai.features.cve.data_models import SuggestCWEModel
 from aegis_ai.features.cve.lib.input_builder import _build_cve_input
@@ -17,7 +17,7 @@ class SuggestCWE(Feature):
 
     async def exec(
         self,
-        cve_id: CVEID,
+        cve_id: FlawID,
         static_context: Any = None,
         *,
         extra_exclude_osidb_fields: list[str] | None = None,

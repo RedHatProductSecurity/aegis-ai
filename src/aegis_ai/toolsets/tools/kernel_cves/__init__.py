@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from pydantic_ai import RunContext, Tool
 
 from aegis_ai import get_settings
-from aegis_ai.data_models import CVEID
+from aegis_ai.data_models import FlawID, is_cve_id
 from aegis_ai.features.data_models import feature_deps
 from aegis_ai.kernel_vulns_repo import describe_git_error, sync_vulns_repo
 from aegis_ai.toolsets.tools import BaseToolInput, BaseToolOutput
@@ -32,9 +32,9 @@ _setup_lock = asyncio.Lock()
 
 
 class LINUXCVEToolInput(BaseToolInput):
-    cve_id: CVEID = Field(
+    cve_id: FlawID = Field(
         ...,
-        description="The unique Common Vulnerabilities and Exposures (CVE) identifier for the security flaw.",
+        description="Flaw identifier: a CVE ID (e.g. CVE-2025-12345) or an OSIDB flaw UUID.",
     )
 
 
@@ -80,15 +80,15 @@ class CVEMetadata(BaseModel):
 class LINUXCVEToolResponse(BaseToolOutput):
     """"""  # noqa: D419
 
-    cve_id: CVEID = Field(
+    cve_id: FlawID = Field(
         ...,
-        description="The unique Common Vulnerabilities and Exposures (CVE) identifier for the security flaw.",
+        description="Flaw identifier: a CVE ID (e.g. CVE-2025-12345) or an OSIDB flaw UUID.",
     )
 
     metadata: CVEMetadata | None = Field(..., description="Linux CVE metadata")
 
     @classmethod
-    def error(cls, cve_id: CVEID, error_message: str) -> "LINUXCVEToolResponse":
+    def error(cls, cve_id: FlawID, error_message: str) -> "LINUXCVEToolResponse":
         return cls(
             cve_id=cve_id, status="error", error_message=error_message, metadata=None
         )
@@ -240,11 +240,16 @@ def _find_and_parse_cve_files(repo_path: Path, cve_id: str) -> CVEMetadata | Non
     )
 
 
-async def kernel_cve_lookup(cve_id: CVEID) -> LINUXCVEToolResponse:
+async def kernel_cve_lookup(cve_id: FlawID) -> LINUXCVEToolResponse:
     """
     Looks up a Linux kernel CVE by cloning/updating a git repository
     and parsing the relevant files for context.
     """
+    if not is_cve_id(cve_id):
+        return LINUXCVEToolResponse.error(
+            cve_id, "Kernel CVE lookup requires a CVE ID, not a UUID."
+        )
+
     try:
         await asyncio.to_thread(
             subprocess.run, ["git", "--version"], check=True, capture_output=True

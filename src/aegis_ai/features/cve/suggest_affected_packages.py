@@ -5,7 +5,7 @@ from typing import Any
 
 import aegis_ai.toolsets.tools.osidb as osidb_tool
 from aegis_ai import get_settings
-from aegis_ai.data_models import CVEID
+from aegis_ai.data_models import FlawID
 from aegis_ai.features import Feature
 from aegis_ai.features.cve.data_models import SuggestAffectedPackagesModel
 from aegis_ai.features.cve.lib.input_builder import _build_cve_input
@@ -18,10 +18,10 @@ logger = logging.getLogger(__name__)
 class SuggestAffectedPackages(Feature):
     """LLM-driven suggestion of source RPM package affectedness."""
 
-    async def exec(self, cve_id: CVEID, static_context: Any = None):
+    async def exec(self, cve_id: FlawID, static_context: Any = None):
         # Track tools invoked outside the LLM tool-call loop so they
         # appear in ``tools_used`` even though pydantic-ai won't see them.
-        """Suggest which packaged NVRs are affected by a CVE."""
+        """Suggest which packaged NVRs are affected by a flaw."""
         pre_invoked_tools: list[str] = []
 
         # Resolve affects data for pre-computation of binary RPMs.

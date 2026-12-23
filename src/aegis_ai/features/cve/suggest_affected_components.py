@@ -1,7 +1,7 @@
 import logging
 from typing import Any
 
-from aegis_ai.data_models import CVEID
+from aegis_ai.data_models import FlawID
 from aegis_ai.features import Feature
 from aegis_ai.features.cve.data_models import SuggestAffectedComponentsModel
 from aegis_ai.features.cve.lib.input_builder import _build_cve_input
@@ -26,7 +26,7 @@ def _has_sufficient_static_context(static_context: Any) -> bool:
 class SuggestAffectedComponents(Feature):
     """Infer affected components from CVE data using all available OSIDB fields."""
 
-    async def exec(self, cve_id: CVEID, static_context: Any = None):
+    async def exec(self, cve_id: FlawID, static_context: Any = None):
         use_static = _has_sufficient_static_context(static_context)
         exclude = ["affects", "components"]
         deps = feature_deps(

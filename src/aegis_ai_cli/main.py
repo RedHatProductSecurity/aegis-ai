@@ -13,7 +13,6 @@ from typing import Any
 import click
 
 from aegis_ai import check_llm_status, config_logging, get_settings
-from aegis_ai.data_models import CVEID
 from aegis_ai.features import cve
 from aegis_ai.features.data_models import AegisAnswer
 from aegis_ai_cli import feature_agent, print_version
@@ -236,7 +235,7 @@ def _print_impact_diagnostics(output) -> None:
 
 
 @aegis_cli.command()
-@click.argument("cve_id", type=CVEID)
+@click.argument("cve_id", type=str)
 @click.option(
     "--verbose", "-v", is_flag=True, help="Show detailed pipeline diagnostics."
 )
@@ -251,7 +250,7 @@ def _print_impact_diagnostics(output) -> None:
 )
 def suggest_impact(cve_id, verbose, include_diagnostics, markdown):
     """
-    Suggest overall impact of CVE.
+    Suggest overall impact of a flaw.
     """
 
     async def _doit():
@@ -273,7 +272,7 @@ def suggest_impact(cve_id, verbose, include_diagnostics, markdown):
 
 
 @aegis_cli.command()
-@click.argument("cve_id", type=CVEID)
+@click.argument("cve_id", type=str)
 @click.option(
     "--markdown", "-m", is_flag=True, help="Output as markdown instead of JSON."
 )
@@ -286,13 +285,13 @@ def suggest_cwe(cve_id, markdown):
 
 
 @aegis_cli.command()
-@click.argument("cve_id", type=CVEID)
+@click.argument("cve_id", type=str)
 @click.option(
     "--markdown", "-m", is_flag=True, help="Output as markdown instead of JSON."
 )
 def suggest_description(cve_id, markdown):
     """
-    Suggest CVE description text.
+    Suggest flaw description text.
     """
 
     _exec_feature(
@@ -303,13 +302,13 @@ def suggest_description(cve_id, markdown):
 
 
 @aegis_cli.command()
-@click.argument("cve_id", type=CVEID)
+@click.argument("cve_id", type=str)
 @click.option(
     "--markdown", "-m", is_flag=True, help="Output as markdown instead of JSON."
 )
 def suggest_statement(cve_id, markdown):
     """
-    Suggest CVE statement text.
+    Suggest flaw statement text.
     """
 
     _exec_feature(
@@ -320,26 +319,26 @@ def suggest_statement(cve_id, markdown):
 
 
 @aegis_cli.command()
-@click.argument("cve_id", type=CVEID)
+@click.argument("cve_id", type=str)
 @click.option(
     "--markdown", "-m", is_flag=True, help="Output as markdown instead of JSON."
 )
 def quality_review(cve_id, markdown):
     """
-    Review quality of CVE flaw content against a weighted quality rubric (0.0-1.0 scale).
+    Review quality of flaw content against a weighted quality rubric (0.0-1.0 scale).
     """
 
     _exec_feature(lambda: cve.QualityReview(cli_agent), cve_id, markdown=markdown)
 
 
 @aegis_cli.command()
-@click.argument("cve_id", type=CVEID)
+@click.argument("cve_id", type=str)
 @click.option(
     "--markdown", "-m", is_flag=True, help="Output as markdown instead of JSON."
 )
 def suggest_affected_components(cve_id, markdown):
     """
-    Suggest affected components for a CVE.
+    Suggest affected components for a flaw.
     """
 
     _exec_feature(
@@ -350,13 +349,13 @@ def suggest_affected_components(cve_id, markdown):
 
 
 @aegis_cli.command()
-@click.argument("cve_id", type=CVEID)
+@click.argument("cve_id", type=str)
 @click.option(
     "--markdown", "-m", is_flag=True, help="Output as markdown instead of JSON."
 )
 def suggest_affected_packages(cve_id, markdown):
     """
-    Suggest affected source RPM packages for a CVE (LLM-driven).
+    Suggest affected source RPM packages for a flaw (LLM-driven).
     """
 
     _exec_feature(
@@ -367,13 +366,13 @@ def suggest_affected_packages(cve_id, markdown):
 
 
 @aegis_cli.command()
-@click.argument("cve_id", type=CVEID)
+@click.argument("cve_id", type=str)
 @click.option(
     "--markdown", "-m", is_flag=True, help="Output as markdown instead of JSON."
 )
 def suggest_manifest_components_and_ranges(cve_id, markdown):
     """
-    Suggest same-project downstream components and affectedness for a CVE.
+    Suggest same-project downstream components and affectedness for a flaw.
     """
 
     _exec_feature(
@@ -384,7 +383,7 @@ def suggest_manifest_components_and_ranges(cve_id, markdown):
 
 
 @aegis_cli.command()
-@click.argument("cve_id", type=CVEID)
+@click.argument("cve_id", type=str)
 @click.option(
     "--markdown", "-m", is_flag=True, help="Output as markdown instead of JSON."
 )
@@ -425,12 +424,12 @@ def query_affected_components(cve_id, markdown):
     "--max-retries",
     type=int,
     default=0,
-    help="Number of retry attempts for failed CVEs. Default: 0 (no retries).",
+    help="Number of retry attempts for failed flaws. Default: 0 (no retries).",
 )
-@click.argument("cve_ids", nargs=-1, type=CVEID)
+@click.argument("cve_ids", nargs=-1, type=str)
 def osidb_bot(state_file, force, read_only, max_age, max_retries, cve_ids):
     """
-    OSIDB bot: process CVE IDs (optional) with optional state file.
+    OSIDB bot: process flaw IDs (optional) with optional state file.
     """
     # lazy import to speed up basic Aegis CLI operations
     from pytimeparse2 import parse as parse_duration

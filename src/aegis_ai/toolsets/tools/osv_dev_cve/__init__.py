@@ -15,7 +15,7 @@ from pydantic_ai import RunContext, Tool
 from requests import RequestException
 
 from aegis_ai import logger
-from aegis_ai.data_models import CVEID
+from aegis_ai.data_models import FlawID, is_cve_id
 from aegis_ai.features.data_models import feature_deps
 from aegis_ai.toolsets.tools import (
     BaseToolInput,
@@ -30,9 +30,9 @@ JsonBlob = dict[str, Any]
 
 
 class OSVToolInput(BaseToolInput):
-    cve_id: CVEID = Field(
+    cve_id: FlawID = Field(
         ...,
-        description="The unique Common Vulnerabilities and Exposures (CVE) identifier for the security flaw.",
+        description="Flaw identifier: a CVE ID (e.g. CVE-2025-12345) or an OSIDB flaw UUID.",
     )
 
 
@@ -81,8 +81,12 @@ class OSVClient:
         return self._get(f"vulns/{vuln_id}")
 
 
-async def osv_vulnerability_lookup(cve_id: CVEID):
+async def osv_vulnerability_lookup(cve_id: FlawID):
     """ """  # noqa: D419
+    if not is_cve_id(cve_id):
+        logger.info(f"osv_vulnerability_lookup: skipping non-CVE flaw ID {cve_id}")
+        return {}
+
     client = OSVClient()
     return client.get_vuln_by_id(cve_id)
 

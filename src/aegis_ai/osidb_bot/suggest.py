@@ -4,7 +4,7 @@ from typing import Any, Final
 from pydantic_ai import Agent
 
 from aegis_ai import get_settings
-from aegis_ai.data_models import CVEID, cveid_validator
+from aegis_ai.data_models import FlawID, flaw_id_validator
 from aegis_ai.features import Feature, cve
 from aegis_ai.features.cve.lib.kernel import is_kernel_component
 from aegis_ai.features.data_models import AegisAnswer, AegisFeatureModel
@@ -23,12 +23,18 @@ METRICS_THR = {
 }
 
 
+def _get_cve_id(flaw_data: FlawData) -> FlawID:
+    """Return a FlawID object using cve_id if available, uuid otherwise."""
+    cve_id_raw = str(flaw_data.get("cve_id", None) or flaw_data["uuid"])
+    return flaw_id_validator.validate_python(cve_id_raw)
+
+
 def check_metrics(
-    feat_name: str, cve_id: str | CVEID, output: AegisFeatureModel
+    feat_name: str, cve_id: str | FlawID, output: AegisFeatureModel
 ) -> str | None:
     """Return None if metrics are acceptable, or the name of the failing metric.
 
-    `cve_id` may be a `CVEID` or a raw string (including an empty string if the ID is missing)."""
+    `cve_id` may be a `FlawID` or a raw string (including an empty string if the ID is missing)."""
     skip_reason: str | None = None
     for field, thr_map in METRICS_THR.items():
         value = getattr(output, field)
@@ -41,11 +47,10 @@ def check_metrics(
 
 
 async def exec_feature(feature: Feature, flaw_data: FlawData) -> Any:
-    """Run a CVE feature against flaw_data and return its typed output."""
+    """Run a feature against flaw_data and return its typed output."""
     feat_name = feature.__class__.__name__
-    cve_id_raw = flaw_data.get("cve_id", "?")
     try:
-        cve_id: CVEID = cveid_validator.validate_python(cve_id_raw)
+        cve_id: FlawID = _get_cve_id(flaw_data)
         log_memory(f"{feat_name}_start({cve_id})")
         result = await feature.exec(cve_id, static_context=flaw_data)
         log_memory(f"{feat_name}_end({cve_id})")
@@ -116,7 +121,7 @@ def update_field(
 ) -> set[str]:
     """Persist a suggestion onto the flaw when confidence and quality allow."""
     assert (not src) or (not value)
-    cve_id = flaw_data.get("cve_id", "")
+    cve_id: FlawID = _get_cve_id(flaw_data)
 
     # if force_overwrite_of is specified and matches flaw_data[dst], ignore metrics
     skip_reason: str | None = None
@@ -255,7 +260,7 @@ async def suggest_cwe(agent: Agent, flaw_data: FlawData, ts: datetime) -> set[st
         return set()
 
     # only for logging
-    cve_id = flaw_data.get("cve_id")
+    cve_id: FlawID = _get_cve_id(flaw_data)
 
     # request the suggestion from Aegis
     feature = cve.SuggestCWE(agent)
@@ -276,7 +281,7 @@ async def suggest_cwe(agent: Agent, flaw_data: FlawData, ts: datetime) -> set[st
 
 async def suggest_impact(agent: Agent, flaw_data: FlawData, ts: datetime) -> set[str]:
     """Suggest impact and CVSS fields and store them when allowed."""
-    cve_id = flaw_data.get("cve_id")
+    cve_id: FlawID = _get_cve_id(flaw_data)
 
     # request the suggestion from Aegis
     feature = cve.SuggestImpact(agent)
@@ -369,7 +374,7 @@ async def suggest_statement(
     )
 
     if is_kernel_component(flaw_data.get("components")):
-        cve_id = flaw_data.get("cve_id", "?")
+        cve_id: FlawID = _get_cve_id(flaw_data)
         logger.info(f"{cve_id}: skipping mitigation for kernel CVE")
     elif output.suggested_mitigation is None:
         changed |= record_aegis_failure(flaw_data, ts, "mitigation", output)

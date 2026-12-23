@@ -1,0 +1,22 @@
+{
+    "url": "{anitya}/api/v2/projects/?name=thrift&page=1&items_per_page=100",
+    "body": {
+        "items": [
+            {
+                "name": "thrift",
+                "id": 21614,
+                "backend": "PyPI",
+                "homepage": "https://pypi.org/project/thrift",
+                "ecosystem": "pypi"
+            },
+            {
+                "name": "thrift",
+                "id": 153654,
+                "backend": "Rubygems",
+                "homepage": "https://rubygems.org/gems/thrift",
+                "ecosystem": "rubygems"
+            }
+        ],
+        "total_items": 2
+    }
+}
