@@ -32,7 +32,7 @@ spec:
       mountPath: /var/workdir
   steps:
   - name: pull-sarif
-    image: quay.io/konflux-ci/build-trusted-artifacts:latest@sha256:c53034ed64b39282d5a3cdf4512cb65c0b094a6df928f33070ab816657aafcd3
+    image: quay.io/konflux-ci/build-trusted-artifacts:latest@sha256:8db56e6db2ff87390ad63a2b59eea76c7831f8b0830a99977d71e3b2bcd3b1c0
     onError: continue
     env:
     - name: IMAGE_URL
@@ -215,7 +215,7 @@ spec:
         echo "complete" > "$SARIF_DIR/retrieval_complete"
       fi
   - name: upload-sarif
-    image: quay.io/konflux-ci/build-trusted-artifacts:latest@sha256:c53034ed64b39282d5a3cdf4512cb65c0b094a6df928f33070ab816657aafcd3
+    image: quay.io/konflux-ci/build-trusted-artifacts:latest@sha256:8db56e6db2ff87390ad63a2b59eea76c7831f8b0830a99977d71e3b2bcd3b1c0
     onError: continue
     env:
     - name: GIT_URL
